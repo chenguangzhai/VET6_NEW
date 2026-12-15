@@ -215,16 +215,18 @@ LCD_ShowString(0, 40, "初始化中", LCD_WHITE, LCD_BLACK, LCD_16X32, LCD_modeo
 
 已用本机 Keil 5.24 + ARMCC 5.06u5 做过固件编译/链接：
 
-- 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91704 / 6676 / 472 / 30464 字节；
+- 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91740 / 6676 / 472 / 30464 字节；
 - `NODE1 / NODE2 / GATEWAY` × `LoRa / ZigBee` 六种组合（临时工程显式传全三个角色宏），
-  全部 **0 Error / 0 Warning**；不引用文字接口时：NODE1 86324/6748/464/30112、NODE2 85680/6752/464/29432、
-  GATEWAY 91704/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
+  全部 **0 Error / 0 Warning**；不引用文字接口时：NODE1 86360/6748/464/30112、NODE2 85716/6752/464/29432、
+  GATEWAY 91740/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
   2026-12-15 晚补了 NODE2 的 ZigBee 接收回调（`node2_zigbee_rx` + `RadioLink_SetRxHandler(RL_MOD_ZIGBEE, ...)`），
   ZigBee 模式下网关转发的 `{"cmd":"motor","value":"x"}` 会进入 NODE2 的电机命令解析；NODE2 Code 从 85496 → 85680（+184 B），
-  其余五组尺寸不变；
-- 临时把全部文字接口和字库都引用上（最坏情况，补 ZigBee 回调前的六组实测）仍全部 **0 Error / 0 Warning**；
-  最大角色 GATEWAY：Code/RO/RW/ZI = 93772 / 25616 / 472 / 30464 字节
-  （ROM 119860 B ≈ 117.1 KB，RAM 30936 B ≈ 30.2 KB，512 KB / 64 KB 内）；
+  其余五组尺寸不变；随后又修了 RadioLink 开机初始化（配置的非默认模块在补切前 owner 保持 NONE，让 `RadioLink_Select()` 真正
+  选通/复位/初始化；WiFi 作为硬件默认槽位时在 `RadioLink_Init()` 直接 `Esp12_Init`），六组各 +36 B
+  （NODE1 86324→86360、NODE2 85680→85716、GATEWAY 91704→91740）；
+- 临时把全部文字接口和字库都引用上（最坏情况，该次实测在补 ZigBee 回调/RadioLink 修复之前）六组仍全部 **0 Error / 0 Warning**；
+  当时最大角色 GATEWAY：Code/RO/RW/ZI = 93772 / 25616 / 472 / 30464 字节
+  （ROM 119860 B ≈ 117.1 KB，RAM 30936 B ≈ 30.2 KB，512 KB / 64 KB 内）；后续两次小修复只增加了约 220 B 代码；
 - 文字接口另用临时宿主仿真（GPIO 桩解码软件 SPI，还原 240×320 帧缓冲）逐像素验证：
   ASCII 四档字号、中文查表/缺省图、裁剪、叠加模式、整数/两位小数、`LCD_Printf` 多参数与
   255 字节截断，58/58 通过（该仿真脚本未放进本仓库）；

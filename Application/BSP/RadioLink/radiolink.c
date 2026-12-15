@@ -218,7 +218,8 @@ static rl_mod_t slot_hw_default(rl_slot_t slot)
   * 函    数：按编译期配置初始化三条串口槽位的 owner，并准备上电补切
   * 返 回 值：true（始终成功，配置错误会退到对应槽位硬件默认模块）
   * 注    意：先将无线复位脚全拉低、选通回 WiFi/LoRa/4G 默认，再记录与配置不符的槽位，
-  *           由 RadioLink_Task 一次补切一路；不会在这里直接初始化驱动。
+  *           由 RadioLink_Task 一次补切一路；WiFi 若正好是硬件默认槽位不走补切，
+  *           在这里直接启动 Esp12_Init（LoRa/4G 的 Init 仍由 Role_Init 负责）。
   */
 bool RadioLink_Init(void)
 {
@@ -258,6 +259,19 @@ bool RadioLink_Init(void)
     if ((s_owner[i] != RL_MOD_NONE) && (s_owner[i] != slot_hw_default((rl_slot_t)i)))
     {
       s_boot[i] = s_owner[i];
+      s_owner[i] = RL_MOD_NONE;   /* 补切完成前不算 owner；否则 Select() 会因 owner==mod 早退 */
+    }
+  }
+
+  /* 硬件默认选通与配置一致时不会进补切队列；其中 WiFi 驱动的 Init 不由 Role_Init 调，
+     这里补一次 Esp12_Init。LoRa/4G 的 Init 仍由 Role_Init 负责，不在这里重复调。 */
+  if (s_owner[RL_SLOT_WIFI_BLE] == RL_MOD_WIFI)
+  {
+    const rl_desc_t *d = desc_find(RL_MOD_WIFI);
+
+    if ((d != NULL) && (d->drv->init != NULL))
+    {
+      d->drv->init();
     }
   }
 
