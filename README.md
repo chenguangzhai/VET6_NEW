@@ -217,8 +217,12 @@ LCD_ShowString(0, 40, "初始化中", LCD_WHITE, LCD_BLACK, LCD_16X32, LCD_modeo
 
 - 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91704 / 6676 / 472 / 30464 字节；
 - `NODE1 / NODE2 / GATEWAY` × `LoRa / ZigBee` 六种组合（临时工程显式传全三个角色宏），
-  全部 **0 Error / 0 Warning**；不引用文字接口时六组尺寸与加 LCD_Printf 之前完全一致；
-- 临时把全部文字接口和字库都引用上（最坏情况）后，六组仍全部 **0 Error / 0 Warning**；
+  全部 **0 Error / 0 Warning**；不引用文字接口时：NODE1 86324/6748/464/30112、NODE2 85680/6752/464/29432、
+  GATEWAY 91704/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
+  2026-12-15 晚补了 NODE2 的 ZigBee 接收回调（`node2_zigbee_rx` + `RadioLink_SetRxHandler(RL_MOD_ZIGBEE, ...)`），
+  ZigBee 模式下网关转发的 `{"cmd":"motor","value":"x"}` 会进入 NODE2 的电机命令解析；NODE2 Code 从 85496 → 85680（+184 B），
+  其余五组尺寸不变；
+- 临时把全部文字接口和字库都引用上（最坏情况，补 ZigBee 回调前的六组实测）仍全部 **0 Error / 0 Warning**；
   最大角色 GATEWAY：Code/RO/RW/ZI = 93772 / 25616 / 472 / 30464 字节
   （ROM 119860 B ≈ 117.1 KB，RAM 30936 B ≈ 30.2 KB，512 KB / 64 KB 内）；
 - 文字接口另用临时宿主仿真（GPIO 桩解码软件 SPI，还原 240×320 帧缓冲）逐像素验证：

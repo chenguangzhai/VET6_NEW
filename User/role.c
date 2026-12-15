@@ -404,6 +404,35 @@ void Role_OnLoRaRx(const char *json, uint16_t len)
 }
 
 /**
+  * 函    数：把 ZigBee 收到的一帧原始字节转成 JSON 字符串后交给电机命令解析
+  * 参    数：data 原始负载；len 字节数
+  * 返 回 值：无
+  * 注    意：ZigBee 回调给的是 (uint8_t *, len)，不像 LoRa 回调直接给字符串；
+  *           这里补成 0 结尾的缓冲后复用 Role_OnLoRaRx() 的解析，
+  *           含 0x00 或超过 ZIGBEE_USER_MAX 的帧直接丢弃。
+  */
+static void node2_zigbee_rx(const uint8_t *data, uint16_t len)
+{
+    char buf[ZIGBEE_USER_MAX + 1U];
+    uint16_t i;
+
+    if ((data == NULL) || (len == 0U) || (len > ZIGBEE_USER_MAX))
+    {
+        return;
+    }
+    for (i = 0U; i < len; i++)
+    {
+        if (data[i] == 0U)
+        {
+            return;
+        }
+        buf[i] = (char)data[i];
+    }
+    buf[len] = '\0';
+    Role_OnLoRaRx(buf, len);
+}
+
+/**
   * 函    数：NODE2 的 MQTT 下行占位回调（电机节点不直接连 4G）
   */
 void Role_OnMqttDownlink(const char *json)
@@ -451,6 +480,8 @@ void Role_Init(void)
 
     LoRa_Init();
     LoRa_SetRxHandler(Role_OnLoRaRx);
+    /* ZigBee 模式下网关转发的电机命令也走同一套解析（2026-12-15 补缺）。 */
+    RadioLink_SetRxHandler(RL_MOD_ZIGBEE, node2_zigbee_rx);
 
     printf("[ROLE] NODE2 report=%ums\r\n", (unsigned)ROLE_MOTOR_REPORT_MS);
 }
