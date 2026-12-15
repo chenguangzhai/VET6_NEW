@@ -1,0 +1,30 @@
+# Keil MDK artifacts
+/Objects/
+/Listings/
+/DebugConfig/
+build_logs/
+*.uvoptx
+*.uvguix.*
+*.scvd
+JLinkLog.txt
+JLinkSettings.ini
+
+# legacy build directories
+/build
+/bin
+/obj
+/out
+
+# local/temporary files
+*.o
+*.hex
+*.elf
+*.map
+*.lst
+*.dep
+__pycache__/
+*.bak
+*.tmp
+
+# local editor state / logs (c_cpp_properties 里是本机绝对路径)
+.vscode/
