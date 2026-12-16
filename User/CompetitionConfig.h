@@ -30,8 +30,10 @@
 /* ==================== 上云链路 / 调试模式开关（编译期固定） ==================== */
 /* CLOUD_VIA_WIFI：网关上云走哪条链路。两条链路共用同一份 payload（格式见
    CLOUD_PAYLOAD_MODE）、同一 broker/topic。
+
    0 = 4G EC600M（UART4，正式比赛默认，固件里保留 Cell 路径）
    1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）
+
    改完必须重新编译烧录；节点/网关的 LoRa/ZigBee 链路与此无关。 */
 #ifndef CLOUD_VIA_WIFI
 #define CLOUD_VIA_WIFI          0
@@ -39,8 +41,10 @@
 
 /* CLOUD_PAYLOAD_MODE：上云 JSON 协议格式（4G/WiFi 共用；适配层在
    Application/Middle/CloudPayload/cloud_payload.c）。现场协议变了就改这里/加模式：
+
    0 = 官方实验13 属性数组 [{"id":"Temp","value":"25.2"},...]（默认，正赛）
    1 = 旧自建网页 Tools/Web/index.html 的扁平格式 {"device_id":1,"temp":25.2,...}
+
    两种模式的上下行都由 cloud_payload.c 集中处理，role.c 不直接拼 JSON。 */
 #ifndef CLOUD_PAYLOAD_MODE
 #define CLOUD_PAYLOAD_MODE      0
@@ -53,12 +57,40 @@
 #define WIFI_AT_PASSTHROUGH     0
 #endif
 
-/* ==================== 二、USART3 无线链路（编译期固定） ==================== */
+/* ==================== 二、无线槽位选择（编译期固定） ==================== */
+/* 三个槽位各组二选一（三选二），都靠选通脚切换，同一时刻只能开一个：
+     USART2：WiFi(ESP-12F) / 蓝牙(RC6621A)  → CLOUD_VIA_WIFI 或 LINK_USE_BLE
+     USART3：LoRa(255MESH) / ZigBee(E18)    → LINK_USE_ZIGBEE
+     UART4 ：4G(EC600M) / NB-IoT(BC260Y)    → LINK_USE_NB
+   当前实际生效的是谁，串口敲 `link` 看 effective 行；改完必须重新编译 + 烧录。 */
+
 /* 0 = LoRa（255MESH 模块），1 = ZigBee（E18 模块）。
+
    改完必须重新编译 + 烧录，烧进去就固定；节点与网关必须用同一个值。
    想看当前烧进去的值：串口敲 `link`。 */
 #ifndef LINK_USE_ZIGBEE
 #define LINK_USE_ZIGBEE         0
+#endif
+
+/* LINK_USE_BLE：1 = USART2 给蓝牙 RC6621A（PB0=1）。
+   0 = 不用蓝牙；USART2 归谁看 CLOUD_VIA_WIFI（1→WiFi，0→空闲）。
+   ⚠ 蓝牙与 WiFi 共用 USART2：LINK_USE_BLE=1 时 CLOUD_VIA_WIFI 必须为 0（否则 #error）。
+   蓝牙只有驱动+透传，没接网关自动上云；用 `link` / `link send ble` 做单模块测试。 */
+#ifndef LINK_USE_BLE
+#define LINK_USE_BLE            0
+#endif
+
+/* LINK_USE_NB：1 = UART4 给 NB-IoT BC260Y（PB2=1，需先填第七节 NB_APN/NB_MQTT_*）。
+   0 = UART4 给 4G EC600M（默认，正式上云）。
+   ⚠ NB 与 4G 共用 UART4，二选一；NB 目前只做单模块测试（`link` / `link send nb`），
+   网关自动上云路径只认 4G(Cell) 或 WiFi(MqttTcp)，选 NB 后自动上云会 hold（属预期）。 */
+#ifndef LINK_USE_NB
+#define LINK_USE_NB             0
+#endif
+
+/* 互斥检查：蓝牙/WiFi 都占 USART2，不能同时开 */
+#if LINK_USE_BLE && CLOUD_VIA_WIFI
+#error "LINK_USE_BLE=1 与 CLOUD_VIA_WIFI=1 冲突：蓝牙与 WiFi 共用 USART2，只能二选一"
 #endif
 
 /* ==================== 三、4G / MQTT 平台参数 ==================== */

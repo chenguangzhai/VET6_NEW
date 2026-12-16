@@ -44,21 +44,19 @@ typedef enum
 
 /* ==================== 编译期配置（改这里就能换模块，不用碰逻辑） ==================== */
 
-/* USART3 上挂 LoRa 还是 ZigBee 由 User/CompetitionConfig.h 的 LINK_USE_ZIGBEE 决定
-   （0 = LoRa 255MESH，1 = ZigBee E18）。改完必须重新编译 + 烧录，运行期固定；
-   节点和网关两块板必须用同一个值。想看当前值：串口敲 `link`。 */
+/* 槽位默认归属由 User/CompetitionConfig.h 的开关决定（现场只改那一处即可）：
+     USART2：LINK_USE_BLE=1 → 蓝牙；否则 CLOUD_VIA_WIFI=1 → WiFi；否则空
+     USART3：LINK_USE_ZIGBEE（0=LoRa 255MESH，1=ZigBee E18）
+     UART4 ：LINK_USE_NB=1 → NB-IoT BC260Y；否则 4G EC600M
+   改完必须重新编译 + 烧录，运行期固定；节点和网关的链路宏必须一致。
+   想看当前值：串口敲 `link`（cfg 宏值 + effective 实际 owner）。 */
 
-/*
- * 每个槽位开机归谁。取值只能是本槽位的模块：
- *   RL_SLOT_WIFI_BLE     → RL_MOD_WIFI / RL_MOD_BLE / RL_MOD_NONE
- *   RL_SLOT_LORA_ZIGBEE  → RL_MOD_LORA / RL_MOD_ZIGBEE / RL_MOD_NONE
- *   RL_SLOT_4G_NB        → RL_MOD_4G / RL_MOD_NB / RL_MOD_NONE
- * 填 RL_MOD_NONE 表示"这条串口不归任何模块"：选通脚停在硬件默认位，谁也不收发。
- *   注意：4G/LoRa 槽填 NONE 会让既有角色的上报停（role.c 用 RadioLink_Active() 门控）。
- * 填成别的槽位的模块会被忽略（开机打印一行、link 状态里标 cfg broken），退回硬件默认。
- */
+/* 下面三个 RL_CFG_* 是"最终槽位归属"（默认由上面的 config 开关推导）。
+   一般不用手改；需要临时覆盖时可在 Keil Define 里传同名宏（#ifndef 保护）。 */
 #ifndef RL_CFG_WIFI_BLE_SLOT
-#  if CLOUD_VIA_WIFI
+#  if LINK_USE_BLE
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_BLE      /* USART2：蓝牙（LINK_USE_BLE=1，和 WiFi 互斥） */
+#  elif CLOUD_VIA_WIFI
 #    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_WIFI     /* USART2：WiFi 上云时使用 */
 #  else
 #    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_NONE     /* USART2：4G 上云时默认空着 */
@@ -72,7 +70,11 @@ typedef enum
 #  endif
 #endif
 #ifndef RL_CFG_4G_NB_SLOT
-#define RL_CFG_4G_NB_SLOT           RL_MOD_4G       /* UART4 ：默认 4G */
+#  if LINK_USE_NB
+#    define RL_CFG_4G_NB_SLOT       RL_MOD_NB       /* UART4 ：NB-IoT（LINK_USE_NB=1） */
+#  else
+#    define RL_CFG_4G_NB_SLOT       RL_MOD_4G       /* UART4 ：4G（默认） */
+#  endif
 #endif
 
 /* 复位脉冲宽度（ms），照官方例程填；某模块上电起不来先加大它 */

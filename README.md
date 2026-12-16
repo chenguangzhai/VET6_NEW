@@ -86,7 +86,9 @@ SysTick 推动。
 | 分组 | 宏 | 用途 |
 |---|---|---|
 | 角色 | `APP_ROLE_NODE1` / `APP_ROLE_NODE2` / `APP_ROLE_GATEWAY` | 三选一，只能一个为 1 |
-| 链路 | `LINK_USE_ZIGBEE` | 0=LoRa，1=ZigBee |
+| 槽位 USART3 | `LINK_USE_ZIGBEE` | 0=LoRa，1=ZigBee |
+| 槽位 USART2 | `LINK_USE_BLE` | 1=USART2 给蓝牙 RC6621A（此时 `CLOUD_VIA_WIFI` 必须为 0，否则 #error）；0=不用蓝牙 |
+| 槽位 UART4 | `LINK_USE_NB` | 1=UART4 给 NB-IoT BC260Y；0=4G EC600M（默认）。NB 与 4G 互斥 |
 | 4G MQTT | `CELL_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 服务器、账号/设备名、上下行 Topic |
 | LoRa | `LORA_NETWORK_ID` | 24 位网络 ID，节点与网关一致 |
 | 云出口 | `CLOUD_VIA_WIFI` | 网关上云走哪条链路：0=4G EC600M（默认），1=WiFi ESP-12F。两条路发同一份 payload、同一 broker/topic |
@@ -124,6 +126,22 @@ SysTick 推动。
 > 注意：`tools/build_roles.ps1` 是按旧的“默认 NODE1”写的，当前默认 GATEWAY 时
 > 它给 NODE2 变体追加的宏会与 `APP_ROLE_GATEWAY=1` 冲突（#error）。该脚本暂未改；
 > 跑六组变体请按上表在 Keil 里改 Define，或复制工程后显式传全三个角色宏。
+
+### 5.0 无线槽位：三组二选一（选择宏都在 CompetitionConfig.h）
+
+| 槽位 | 二选一 | 选择宏 | 选通 / 复位 |
+|---|---|---|---|
+| USART2 | WiFi ESP-12F / 蓝牙 RC6621A | `CLOUD_VIA_WIFI=1`→WiFi；`LINK_USE_BLE=1`→蓝牙；都为 0→空闲 | PB0；WiFi=PE7、BLE=PE8 |
+| USART3 | LoRa 255MESH / ZigBee E18 | `LINK_USE_ZIGBEE`（0=LoRa，1=ZigBee） | PB1 |
+| UART4 | 4G EC600M / NB-IoT BC260Y | `LINK_USE_NB`（0=4G，1=NB） | PB2；4G=PE11、NB=PE12 |
+
+- 同一槽位同一时刻只能选一个：`LINK_USE_BLE=1` 与 `CLOUD_VIA_WIFI=1` 同时开会直接 `#error`
+  （蓝牙与 WiFi 共用 USART2）。`LINK_USE_NB` 与 `CLOUD_VIA_WIFI` 无关（不同串口），
+  但选 NB 后网关自动上云只剩 WiFi 一条（4G 槽位被 NB 占了，见 5.1）。
+- 改完 Rebuild 烧录；实际生效看串口 `link` 的 `cfg`（宏值）与 `effective`（实际 owner）两行。
+- BLE / NB 目前都只是**单模块测试**（`link`、`link send ble|nb <文本>`、`link selftest`），
+  没接进网关自动上云：BLE 需先被 ≥30 字节唤醒串唤醒（`ble.c` 自己做）；NB 要把第七节
+  `NB_APN` / `NB_MQTT_*` 填成真值（现在是占位符）。
 
 ### 5.1 云出口二选一：4G / WiFi 共用同一条上云路径
 
@@ -304,6 +322,10 @@ pwsh -File tools\host_test\build_and_run.ps1
   验证脚本 `tools/wifi_bridge/mqtt_probe.py`（纯标准库，web 凭证下发）。
 - 串口 AT 透传版上板实测：启动横幅正常；`+++` 退出 ESP 透传态后手发 `AT` 回显 `AT\r\n\r\nOK\r\n`。
 - **4G 路径（CLOUD_VIA_WIFI=0）仅编译/静态验证**（手上无 4G 模块 + SIM），上板前仍需实测。
+- **2026-12-16 晚 槽位开关补进 config.h**：新增 `LINK_USE_BLE`、`LINK_USE_NB`，`radiolink.h` 的
+  `RL_CFG_WIFI_BLE_SLOT` / `RL_CFG_4G_NB_SLOT` 默认按它们推导，并加 `LINK_USE_BLE && CLOUD_VIA_WIFI`
+  的 `#error`。四组编译全 0 Error / 0 Warning：默认 4G 91144、WiFi 89488、`LINK_USE_BLE=1` 91144、
+  `LINK_USE_NB=1` 91144（只改槽位常量，尺寸不变）；冲突组合 gcc -E 已验证报 #error。宿主 4 套测试全过。
 - 产物：`build/release/VET6_StdPeriph_GATEWAY_4G.hex`、`VET6_StdPeriph_GATEWAY_WIFI.hex`、
   `VET6_StdPeriph_AT_PASSTHROUGH.hex`；`Objects/VET6_StdPeriph.hex` 当前为 GATEWAY_WIFI。
 - **2026-12-16 晚 适配层（cloud_payload）**：`role.c` 改调 `CloudPayload_*`；新增
