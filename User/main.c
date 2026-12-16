@@ -38,8 +38,10 @@
 #include "cell.h"            /* 4G/MQTT 驱动（网关角色调用）。 */
 #include "rs485_bus.h"       /* UART5 RS485 单总线仲裁（角色层调用）。 */
 #include "radiolink.h"       /* 三条复用串口的 owner 调度和切换状态机。 */
+#include "uart_passthrough.h" /* 串口 AT 透传桥（WIFI_AT_PASSTHROUGH=1）。 */
 #include <stdio.h>           /* printf 调试输出。 */
 
+#if !WIFI_AT_PASSTHROUGH
 /**
   * 函    数：LED1 心跳任务
   * 参    数：无
@@ -55,6 +57,7 @@ static void Led_Heartbeat_Task(void)
     Board_GPIO_Toggle(LED1);
   }
 }
+#endif
 
 /**
   * 函    数：程序主入口
@@ -79,6 +82,23 @@ int main(void)
   printf("\r\n===== VET6 StdPeriph =====\r\n");
   /* 打印芯片名称和系统主频，确认 SystemInit 已把时钟切到 72MHz。 */
   printf("[SYS] %s SYSCLK=%lu Hz\r\n", BOARD_MCU_NAME, (unsigned long)SystemCoreClock);
+
+#if WIFI_AT_PASSTHROUGH
+  /* ============ 串口 AT 透传模式（官方实验 7-1 口径）============
+     USART1(PC 助手) ↔ USART2(ESP-12F) 逐字节双向转发，PC 直接手发 AT 看原始回应。
+     此模式跳过一切业务初始化/任务（RadioLink/Role/CLI/MQTT），只留系统时钟、GPIO、
+     五路串口和看门狗。改回 0 重编即为正常固件。 */
+  printf("[TEST] UART AT passthrough: USART1 <-> USART2 (115200)\r\n");
+  printf("[TEST] send AT in serial assistant; ESP replies show here verbatim\r\n");
+  UartPassthrough_Init();
+  Board_Watchdog_Feed();
+
+  while (1)
+  {
+    UartPassthrough_Task();
+    Board_Watchdog_Feed();
+  }
+#else
 
   /* ==================== 二、板载外设初始化 ==================== */
   /* 先初始化 PWM 调光为 0%（PA0 输出低电平，上电不闪灯）。 */
@@ -208,4 +228,5 @@ int main(void)
     /* 喂狗放在主循环最后：这一圈所有任务都跑完才证明系统还活着。 */
     Board_Watchdog_Feed();
   }
+#endif /* WIFI_AT_PASSTHROUGH */
 }

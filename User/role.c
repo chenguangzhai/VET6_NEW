@@ -45,6 +45,7 @@
 #include "modbus_rtu.h"
 #include "lora.h"
 #include "cell.h"
+#include "mqtt_tcp.h"              /* WiFi 上云（CLOUD_VIA_WIFI=1）：精简 MQTT 客户端 */
 #include "radiolink.h"              /* 槽位 owner：USART3/UART4 被别的模块抢走时要停手 */
 #include "zigbee.h"                 /* 只为 ZIGBEE_USER_MAX：ZigBee 单帧 64 字节上限 */
 #include "json_util.h"
@@ -621,6 +622,35 @@ static void gw_store(const char *json)
 }
 
 /**
+  * 函    数：网关当前是否有可用的上云出口（4G 或 WiFi，编译期选）
+  * 参    数：无
+  * 返 回 值：true = 可以发布
+  * 注    意：CLOUD_VIA_WIFI=0 → 4G EC600M 就绪；=1 → ESP-12F 链路 + MQTT CONNACK/SUBACK。
+  */
+static bool role_cloud_ready(void)
+{
+#if CLOUD_VIA_WIFI
+    return RadioLink_Ready(RL_MOD_WIFI) && MqttTcp_Ready();
+#else
+    return RadioLink_Active(RL_MOD_4G) && Cell_Ready();
+#endif
+}
+
+/**
+  * 函    数：网关“上云”发送出口（4G/WiFi 共用同一份 payload，格式由上层统一为官方数组）
+  * 参    数：payload 要发送的 JSON 字符串（NUL 结尾）
+  * 返 回 值：true = 已交给驱动/入队；false = 失败或队列满
+  */
+static bool role_cloud_send(const char *payload)
+{
+#if CLOUD_VIA_WIFI
+    return MqttTcp_Publish(payload);
+#else
+    return Cell_Publish(payload);
+#endif
+}
+
+/**
   * 函    数：把网关缓存的节点 JSON 组装为平台属性数组并经 4G/MQTT 上报
   * 参    数：无
   * 返 回 值：无
@@ -655,14 +685,19 @@ static void gw_publish(void)
         return;
     }
 
-    if (!RadioLink_Active(RL_MOD_4G) || !Cell_Ready())
+    if (!role_cloud_ready())
     {
+#if CLOUD_VIA_WIFI
+        printf("[ROLE] GATEWAY wifi %s, hold %u item(s)\r\n",
+               MqttTcp_StateStr(), (unsigned)n);
+#else
         printf("[ROLE] GATEWAY cell %s, hold %u item(s)\r\n",
                Cell_StateStr(), (unsigned)n);
+#endif
         return;
     }
 
-    if (Cell_Publish(arr))
+    if (role_cloud_send(arr))
     {
         s_gw_pub_ok++;
         printf("[ROLE] GATEWAY tx %s\r\n", arr);
@@ -684,13 +719,13 @@ static void gw_report_state(const char *id, unsigned value)
 {
     char buf[JSON_BUF_SMALL];
 
-    if (!RadioLink_Active(RL_MOD_4G) || !Cell_Ready())
+    if (!role_cloud_ready())
     {
         return;
     }
     (void)snprintf(buf, sizeof(buf), "[{\"id\":\"%s\",\"value\":\"%u\"}]",
                    id, value);
-    if (Cell_Publish(buf))
+    if (role_cloud_send(buf))
     {
         printf("[ROLE] GATEWAY state %s\r\n", buf);
     }
@@ -712,8 +747,8 @@ void Role_OnLoRaRx(const char *json, uint16_t len)
     gw_store(json);
 
     /* 官方是"收到一帧就发一帧"，不是攒 5s 批量：平台侧节点数据刷新才跟得上。
-       5s 定时器保留作兜底（4G 未就绪时先缓存，连上后补发）。 */
-    if (Cell_Ready())
+       5s 定时器保留作兜底（上云未就绪时先缓存，连上后补发）。 */
+    if (role_cloud_ready())
     {
         gw_publish();
     }
@@ -880,7 +915,7 @@ static void Role_OnZigbeeRx(const uint8_t *data, uint16_t len)
     }
     printf("[ROLE] ZIGBEE rx %s\r\n", buf);
     gw_store(buf);
-    if (Cell_Ready())
+    if (role_cloud_ready())
     {
         gw_publish();
     }
@@ -893,6 +928,25 @@ void Role_OnMqttDownlink(const char *json)
 {
     Role_ApplyDownlink(json);
 }
+
+#if CLOUD_VIA_WIFI
+/**
+  * 函    数：WiFi 上云的 MQTT 下行回调（payload 已是完整一帧，补 NUL 后交执行层）
+  * 参    数：data 下行 payload；len 字节数
+  * 返 回 值：无
+  */
+static void role_wifi_downlink(const uint8_t *data, uint16_t len)
+{
+    char buf[JSON_BUF_SMALL];
+
+    if (!role_rx_copy(data, len, buf, (uint16_t)sizeof(buf)))
+    {
+        printf("[ROLE] GATEWAY wifi downlink drop %u bytes\r\n", (unsigned)len);
+        return;
+    }
+    Role_ApplyDownlink(buf);
+}
+#endif
 
 /**
   * 函    数：GATEWAY 的 ADC 按键占位回调（网关不处理本地 ADC 按键）
@@ -922,12 +976,22 @@ void Role_Init(void)
     Modbus_Init();
     Sensor_Init();
 
+#if CLOUD_VIA_WIFI
+    /* WiFi 上云：ESP-12F 透传承载 MQTT（mqtt_tcp.c），与 4G 同一份官方数组格式/主题 */
+    MqttTcp_Init();
+    MqttTcp_SetRxHandler(role_wifi_downlink);
+#else
     Cell_Init();                    /* 4G/MQTT（EC600M） */
     Cell_SetDownlink(Role_OnMqttDownlink);
+#endif
 
     /* 新三路（WiFi/BLE/NB）与 ZigBee 的接收回调必须在这里挂上：
        驱动只用 s_rx_cb 往外递数据，不挂就是"收得到、全丢"。 */
+#if CLOUD_VIA_WIFI
+    RadioLink_SetRxHandler(RL_MOD_WIFI, MqttTcp_OnRx);   /* 二进制 MQTT 帧 → MqttTcp 拆包 */
+#else
     RadioLink_SetRxHandler(RL_MOD_WIFI, Role_OnLinkDownlink);
+#endif
     RadioLink_SetRxHandler(RL_MOD_BLE, Role_OnLinkDownlink);
     RadioLink_SetRxHandler(RL_MOD_NB, Role_OnLinkDownlink);
     RadioLink_SetRxHandler(RL_MOD_ZIGBEE, Role_OnZigbeeRx);
@@ -953,10 +1017,14 @@ void Role_Task(void)
     {
         LoRa_Task();
     }
+#if CLOUD_VIA_WIFI
+    MqttTcp_Task();                 /* MQTT 握手/保活/重连（底层 WiFi 状态机由 RadioLink_Task 推） */
+#else
     if (RadioLink_Active(RL_MOD_4G))
     {
         Cell_Task();
     }
+#endif
 
     if (Timer_Expired(&s_gw_pub_ms, ROLE_GATEWAY_PUB_MS))
     {

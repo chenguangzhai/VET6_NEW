@@ -1,14 +1,16 @@
 /**
-  * WiFi 驱动（ESP-12F / ESP8266 AT 固件）：AT 状态机 + 透传/CIPSEND 两条发送路径
+  * WiFi 驱动（ESP-12F / ESP8266 AT 固件）：STA 透传客户端 + 二进制数据透传
   *
-  * 状态流（STA）：
+  * 状态流（STA，唯一模式）：
   *   IDLE → SETTLE(800ms) → AT_PROBE(AT×5) → SET_MODE(CWMODE=1)
   *        → JOIN(CWJAP 15s×3) → MUX(CIPMUX=0) → OPEN_LINK(CIPSTART)
   *        → TO_TP(CIPMODE=1 + CIPSEND 等 '>') → READY（透传）
-  * 状态流（AP）：
-  *   ... → JOIN(CWSAP) → MUX(CIPMUX=1) → OPEN_LINK(CIPSERVER) → WAIT_PEER(等 n,CONNECT) → READY
   * 任一步失败回退到上一步重来，整轮重启超过 ESP12_CYCLE_MAX 次进 FAIL，5s 后自 SETTLE 重来。
   * 退出透传只由 CLI 请求：READY → EXIT_TP(静默1s → "+++" → 静默1s → CIPMODE=0) → AT_OPEN。
+  *
+  * 2026-12-16：按用户决定删除全部 AP（CWSAP/CIPSERVER/+IPD/WAIT_PEER）分支，驱动只保留 STA。
+  *   需要 PC↔ESP 直接手发 AT 时用 WIFI_AT_PASSTHROUGH=1 的串口桥（uart_passthrough.c），
+  *   不再靠 ESP 的 AP 模式。
   *
   * 非阻塞口径：AT 只发不等，应答在 esp12_rx_byte 里按行识别，超时靠 Timer_Timeout；
   * Esp12_Task 单次读 ≤64B、写 ≤16B（115200 下约 1.4ms）。
@@ -22,35 +24,32 @@
 
 /* ==================== 本层私有常量 ==================== */
 
-#define ESP12_SETTLE_MS      800U    /* 复位后等模块稳定（RadioLink 已复位过） */
+#define ESP12_SETTLE_MS      800U    /* 复位后等模块稳定；不能再拉长：本板 TPL5010 看门狗约 1s，
+                                        设 1800ms 时实测会在到 AT 前反复重启（2026-12-16）。官方 7-2 的
+                                        1.8s 等待是在阻塞式例程里、且没有本工程的 TPL5010 约束。 */
+#define ESP12_CWMODE_SETTLE_MS  500U /* 官方实验7-2：AT+CWMODE=1 的 OK 后 delay_ms(500) 再 CWJAP */
+#define ESP12_JOIN_SETTLE_MS    300U /* CWJAP 成功后留一点时间给模块（官方回 main 刷 LCD 后再生效） */
 #define ESP12_PROBE_MS       1000U   /* 单次 AT 探活等多久 */
 #define ESP12_AT_MS          1500U   /* 一般 AT 指令等 OK 的超时 */
-#define ESP12_CWSAP_MS       3000U   /* CWSAP 建热点超时 */
 #define ESP12_JOIN_MS        15000U  /* CWJAP 关联路由器超时 */
-#define ESP12_LINK_MS        8000U   /* CIPSTART/CIPSERVER 超时 */
+#define ESP12_LINK_MS        8000U   /* CIPSTART 超时 */
 #define ESP12_SEND_MS        3000U   /* 等 '>' 提示符超时 */
 #define ESP12_SEND_OK_MS     5000U   /* 等 SEND OK 超时 */
 #define ESP12_EXIT_MS        1500U   /* AT+CIPMODE=0 等 OK 超时 */
 #define ESP12_TP_QUIET_MS    1000U   /* +++ 前后各留的静默 */
 #define ESP12_TP_URC_MS      50U     /* 空闲这么久后的首字节才当 URC 判 */
-#define ESP12_PEER_LOG_MS    10000U  /* WAIT_PEER 里刷 Info 的间隔 */
 #define ESP12_FAIL_MS        5000U   /* FAIL 后多久重来 */
 
 #define ESP12_PROBE_TRIES    5U      /* AT 探活次数 */
 #define ESP12_AT_TRIES       2U      /* 普通 AT 指令发送次数 */
-#define ESP12_JOIN_TRIES     3U      /* CWJAP/CWSAP 次数 */
+#define ESP12_JOIN_TRIES     3U      /* CWJAP 次数 */
 #define ESP12_CYCLE_MAX      3U      /* 整轮重启次数上限 */
 
 #define ESP12_LOG_HEX_MAX    16U     /* 日志里最多打多少字节 */
 
-/* 两种模式只差这几条命令，其余流程共用 */
-#if ESP12_MODE_AP
-#define ESP12_CMD_CWMODE     "AT+CWMODE=2"
-#define ESP12_CMD_CIPMUX     "AT+CIPMUX=1"
-#else
+/* 只剩 STA：命令固定，不再有 AP/STA 二选一 */
 #define ESP12_CMD_CWMODE     "AT+CWMODE=1"
 #define ESP12_CMD_CIPMUX     "AT+CIPMUX=0"
-#endif
 
 /* ==================== 状态 ==================== */
 
@@ -59,12 +58,11 @@ typedef enum
     ESP12_ST_IDLE = 0,      /* 未启动 */
     ESP12_ST_SETTLE,        /* 等 800ms 模块稳定 */
     ESP12_ST_AT_PROBE,      /* AT 探活 */
-    ESP12_ST_SET_MODE,      /* CWMODE=1/2 */
-    ESP12_ST_JOIN,          /* CWJAP（STA）/ CWSAP（AP） */
-    ESP12_ST_MUX,           /* CIPMUX=0/1 */
-    ESP12_ST_OPEN_LINK,     /* CIPSTART（STA）/ CIPSERVER（AP） */
-    ESP12_ST_WAIT_PEER,     /* AP：等 n,CONNECT */
-    ESP12_ST_TO_TP,         /* STA：CIPMODE=1 + CIPSEND 进透传 */
+    ESP12_ST_SET_MODE,      /* CWMODE=1 */
+    ESP12_ST_JOIN,          /* CWJAP */
+    ESP12_ST_MUX,           /* CIPMUX=0 */
+    ESP12_ST_OPEN_LINK,     /* CIPSTART */
+    ESP12_ST_TO_TP,         /* CIPMODE=1 + CIPSEND 进透传 */
     ESP12_ST_READY,         /* 可收发 */
     ESP12_ST_AT_OPEN,       /* 已退出透传、链路仍开（CLI 用） */
     ESP12_ST_EXIT_TP,       /* CLI 请求的退出透传序列 */
@@ -87,7 +85,6 @@ static struct
     uint32_t t_step;        /* 进入状态 / 本步超时基准 */
     uint32_t t_cmd;         /* 最近一次发命令 / 发送子步的时刻 */
     uint32_t t_quiet;       /* 透传退出用的静默基准、最近一次写串口 */
-    uint32_t t_wait;        /* WAIT_PEER 刷日志用 */
     uint32_t tp_ms;         /* 透传模式最近一次收到字节的时刻 */
     bool     tp_join;       /* 刚进透传，还没吃掉 "> " 尾巴 */
 
@@ -103,26 +100,17 @@ static struct
     bool     ev_send_ok;    /* 见过 SEND OK */
     bool     ev_closed;     /* 链路/Wi-Fi 断开 */
     bool     wan;           /* 已关联到路由器（WIFI GOT IP） */
-    bool     peer;          /* AP：有客户端在线 */
 
     char     cmd[ESP12_CMD_MAX];    /* 本步要发的 AT 指令（含参数） */
     char     ln[ESP12_LINE_MAX];    /* 攒行缓冲 */
     uint16_t ln_len;
-
-    bool     ipd_need;
-    uint16_t ipd_decl;      /* +IPD 声明的数据长度 */
-    uint16_t ipd_remain;    /* 还差多少字节日志数据段 */
-    uint16_t ipd_len;       /* 已收数据长度 */
-    uint8_t  ipd_link;      /* 数据来自哪条链路（AP 模式发回去要用） */
-    bool     ipd_over;      /* 本帧超长，整帧丢弃 */
-    uint8_t  ipd_buf[ESP12_FRAME_MAX];
 
     esp12_frame_t q[ESP12_TXQ_DEPTH];   /* 发送队列 */
     uint8_t  q_head;
     uint8_t  q_tail;
     uint8_t  q_cnt;
     uint16_t tx_off;        /* 队首帧已发出的字节数 */
-    bool     tx_busy;       /* AP/AT 模式下 CIPSEND 流程进行中 */
+    bool     tx_busy;       /* 退出透传后的 AT_OPEN 模式下 CIPSEND 流程进行中 */
 
     void   (*cb)(const uint8_t *data, uint16_t len);
     bool     echo;          /* 透传数据直通日志 */
@@ -147,30 +135,15 @@ static void esp12_rewind(esp12_state_t to);
 static void esp12_send_cmd(const char *cmd);
 static int8_t esp12_wait(uint8_t mask, uint32_t timeout_ms, uint8_t max_try, const char *cmd);
 static bool esp12_enqueue(const uint8_t *buf, uint16_t len);
-static bool esp12_ipd_header(const char *s, uint8_t *link, uint16_t *decl);
-static void esp12_ipd_done(void);
-static uint8_t esp12_leading_link(const char *line);
 static void esp12_line(const char *line);
 static void esp12_rx_byte(uint8_t b);
 static bool esp12_tp_urc(const uint8_t *buf, uint16_t n);
 static void esp12_rx_transparent(const uint8_t *buf, uint16_t n);
 static bool esp12_in_transparent(void);
-static void esp12_rx_poll(void);
-static void esp12_tx_transparent(void);
-static uint16_t esp12_build_cipsend(char *out, uint16_t cap, uint8_t link, uint16_t len);
-static void esp12_tx_done(void);
-static void esp12_tx_abort(void);
-static void esp12_tx_tcp(void);
-static void esp12_tx_poll(void);
-static void esp12_sm_to_tp(void);
-static void esp12_sm_exit_tp(void);
-static void esp12_sm(void);
 
 #if ESP12_LOG_EN
 static void esp12_log_hex(const char *tag, const uint8_t *buf, uint16_t len);
 #endif
-
-/* ==================== 通用小工具 ==================== */
 
 /**
   * 函    数：把一行说明记进 Info（截断到 ESP12_INFO_MAX-1）
@@ -215,28 +188,21 @@ static void esp12_enter(esp12_state_t st)
     s_w.ev_conn   = false;
     s_w.ev_prompt = false;
     s_w.ev_send_ok = false;
+    /* 断链标志必须随状态切换清零：之前漏了它，上游 CIPSTART 失败留下的 CLOSED
+       URC 会一直锁着，导致每次进 OPEN_LINK 都被 esp12_wait 当 bad 立刻重试、
+       进 READY 又被立刻 rewind 回 link，PC 数据自然一个字都到不了回调。 */
+    s_w.ev_closed = false;
 
     switch (st)
     {
         case ESP12_ST_JOIN:
-#if ESP12_MODE_AP
-            (void)snprintf(s_w.cmd, sizeof(s_w.cmd), "AT+CWSAP=\"%s\",\"%s\",%u,%u",
-                           ESP12_AP_SSID, ESP12_AP_PWD,
-                           (unsigned)ESP12_AP_CHANNEL, (unsigned)ESP12_AP_ENC);
-#else
             (void)snprintf(s_w.cmd, sizeof(s_w.cmd), "AT+CWJAP=\"%s\",\"%s\"",
                            ESP12_STA_SSID, ESP12_STA_PWD);
-#endif
             break;
 
         case ESP12_ST_OPEN_LINK:
-#if ESP12_MODE_AP
-            (void)snprintf(s_w.cmd, sizeof(s_w.cmd), "AT+CIPSERVER=1,%u",
-                           (unsigned)ESP12_TCP_PORT);
-#else
             (void)snprintf(s_w.cmd, sizeof(s_w.cmd), "AT+CIPSTART=\"TCP\",\"%s\",%u",
                            ESP12_TCP_SERVER_IP, (unsigned)ESP12_TCP_SERVER_PORT);
-#endif
             break;
 
         case ESP12_ST_READY:
@@ -244,8 +210,6 @@ static void esp12_enter(esp12_state_t st)
             s_w.tp_ms  = s_w.t_step;
             s_w.tp_join = true;
             s_w.tx_off = 0U;
-            s_w.ipd_remain = 0U;
-            s_w.ipd_len    = 0U;
             esp12_set_info("ready");
             break;
 
@@ -391,119 +355,7 @@ static bool esp12_enqueue(const uint8_t *buf, uint16_t len)
     return true;
 }
 
-/* ==================== +IPD 拆包（AP 模式） ==================== */
-
-/**
-  * 函    数：解析 "+IPD,<link>,<len>" 或 "+IPD,<len>" 头（不含数据）
-  * 参    数：s 以 "+IPD," 开头的字符串；link 输出链路号；decl 输出声明长度
-  * 返 回 值：true = 头合法；false = 格式不对
-  */
-static bool esp12_ipd_header(const char *s, uint8_t *link, uint16_t *decl)
-{
-    const char *p;
-    uint32_t    v;
-    bool        got;
-
-    if ((s == NULL) || (link == NULL) || (decl == NULL))
-    {
-        return false;
-    }
-
-    if (strncmp(s, "+IPD,", 5U) != 0)
-    {
-        return false;
-    }
-
-    p   = s + 5;
-    v   = 0U;
-    got = false;
-    while ((*p >= '0') && (*p <= '9') && (v < 100000U))
-    {
-        v = (v * 10U) + (uint32_t)(*p - '0');
-        p++;
-        got = true;
-    }
-    if (!got)
-    {
-        return false;
-    }
-
-    if (*p == ',')
-    {
-        /* 多连接：第一段是链路号，第二段才是长度 */
-        if (v > 9U)
-        {
-            return false;
-        }
-        *link = (uint8_t)v;
-        p++;
-        v   = 0U;
-        got = false;
-        while ((*p >= '0') && (*p <= '9') && (v < 100000U))
-        {
-            v = (v * 10U) + (uint32_t)(*p - '0');
-            p++;
-            got = true;
-        }
-        if (!got)
-        {
-            return false;
-        }
-    }
-    else
-    {
-        *link = 0U;             /* 单连接模式不带链路号 */
-    }
-
-    /* 调用方在 ':' 处截断后再解析，所以字符串结束也算合法；带 ':' 也允许 */
-    if ((*p != ':') && (*p != '\0'))
-    {
-        return false;
-    }
-
-    *decl = (uint16_t)v;
-    return true;
-}
-
-/**
-  * 函    数：一帧 +IPD 数据收齐后交给回调
-  * 参    数：无
-  * 返 回 值：无
-  */
-static void esp12_ipd_done(void)
-{
-    if (s_w.ipd_over)
-    {
-        s_w.drop_cnt++;
-        esp12_set_info("ipd too long");
-    }
-    else if ((s_w.ipd_len > 0U) && (s_w.cb != NULL))
-    {
-        s_w.rx_cnt++;
-        s_w.cb(s_w.ipd_buf, s_w.ipd_len);
-    }
-
-    s_w.ipd_decl   = 0U;
-    s_w.ipd_remain = 0U;
-    s_w.ipd_len    = 0U;
-    s_w.ipd_over   = false;
-}
-
 /* ==================== 收包：攒行 + 行分类 ==================== */
-
-/**
-  * 函    数：取 "n,CONNECT" 里的链路号，没有前缀就沿用上一次的
-  * 参    数：line 行文本
-  * 返 回 值：链路号
-  */
-static uint8_t esp12_leading_link(const char *line)
-{
-    if ((line[0] >= '0') && (line[0] <= '9'))
-    {
-        return (uint8_t)(line[0] - '0');
-    }
-    return s_w.ipd_link;
-}
 
 /**
   * 函    数：把一行 AT 应答归类成事件（OK / ERROR / SEND OK / CONNECT / CLOSED 等）
@@ -516,6 +368,11 @@ static void esp12_line(const char *line)
     {
         return;
     }
+
+#if ESP12_LOG_EN
+    /* 调试用：把模块每一行原始应答打出来（之前只看得到 TX，无法判断模块回了什么） */
+    Uart_Printf(UART_Debug, "[WIFI] RX %s\r\n", line);
+#endif
 
     if (strcmp(line, "OK") == 0)
     {
@@ -555,32 +412,14 @@ static void esp12_line(const char *line)
     if (strstr(line, "WIFI DISCONNECT") != NULL)
     {
         s_w.ev_closed = true;
-        s_w.peer      = false;
         s_w.wan       = false;
         esp12_set_info("wifi disconnect");
-        return;
-    }
-
-    if (strstr(line, "ALREADY CONNECT") != NULL)
-    {
-        s_w.ev_conn  = true;
-        s_w.peer     = true;
-        s_w.ipd_link = esp12_leading_link(line);
-        return;
-    }
-
-    if ((strcmp(line, "CONNECT") == 0) || (strstr(line, ",CONNECT") != NULL))
-    {
-        s_w.ev_conn  = true;
-        s_w.peer     = true;
-        s_w.ipd_link = esp12_leading_link(line);
         return;
     }
 
     if (strstr(line, "CLOSED") != NULL)
     {
         s_w.ev_closed = true;
-        s_w.peer      = false;
         esp12_set_info("link closed");
         return;
     }
@@ -601,59 +440,13 @@ static void esp12_line(const char *line)
 }
 
 /**
-  * 函    数：处理一个非透传字节（攒行、识别 '>'、遇 ':' 转入 +IPD 数据段）
+  * 函    数：处理一个非透传字节（攒行、识别 '>'）
   * 参    数：b 字节
   * 返 回 值：无
   */
 static void esp12_rx_byte(uint8_t b)
 {
     char ch = (char)b;
-
-    if (s_w.ipd_remain > 0U)
-    {
-        if (s_w.ipd_len < (uint16_t)ESP12_FRAME_MAX)
-        {
-            s_w.ipd_buf[s_w.ipd_len++] = b;
-        }
-        else
-        {
-            s_w.ipd_over = true;
-        }
-        s_w.ipd_remain--;
-        if (s_w.ipd_remain == 0U)
-        {
-            esp12_ipd_done();
-        }
-        return;
-    }
-
-    /* +IPD 头没有换行，靠 ':' 判结束，之后按长度原样吃数据 */
-    if ((ch == ':') && (s_w.ln_len >= 5U) && (memcmp(s_w.ln, "+IPD,", 5U) == 0))
-    {
-        uint8_t  link = 0U;
-        uint16_t decl = 0U;
-
-        s_w.ln[s_w.ln_len] = '\0';
-        s_w.ln_len = 0U;
-
-        if (esp12_ipd_header(s_w.ln, &link, &decl) == false)
-        {
-            esp12_set_info("bad +IPD");
-            return;
-        }
-
-        s_w.ipd_link   = link;
-        s_w.ipd_decl   = decl;
-        s_w.ipd_remain = decl;
-        s_w.ipd_len    = 0U;
-        s_w.ipd_over   = false;
-
-        if (decl == 0U)
-        {
-            esp12_ipd_done();
-        }
-        return;
-    }
 
     if (ch == '\r')
     {
@@ -723,7 +516,6 @@ static bool esp12_tp_urc(const uint8_t *buf, uint16_t n)
         if (memcmp(buf, k_urc[i], len) == 0)
         {
             s_w.ev_closed = true;
-            s_w.peer      = false;
             esp12_set_info(k_urc[i]);
             return true;
         }
@@ -785,11 +577,7 @@ static void esp12_rx_transparent(const uint8_t *buf, uint16_t n)
   */
 static bool esp12_in_transparent(void)
 {
-#if ESP12_MODE_AP
-    return false;
-#else
     return (s_w.st == ESP12_ST_READY) ? true : false;
-#endif
 }
 
 /**
@@ -867,23 +655,16 @@ static uint16_t esp12_build_cipsend(char *out, uint16_t cap, uint8_t link, uint1
 {
     int n;
 
+    (void)link;
     if ((out == NULL) || (cap == 0U))
     {
         return 0U;
     }
-
-#if ESP12_MODE_AP
-    n = snprintf(out, (size_t)cap, "AT+CIPSEND=%u,%u", (unsigned)link, (unsigned)len);
-#else
-    (void)link;
     n = snprintf(out, (size_t)cap, "AT+CIPSEND=%u", (unsigned)len);
-#endif
-
     if ((n <= 0) || ((uint16_t)n >= cap))
     {
         return 0U;
     }
-
     return (uint16_t)n;
 }
 
@@ -939,7 +720,7 @@ static void esp12_tx_tcp(void)
 
         f = &s_w.q[s_w.q_head];
         if (esp12_build_cipsend(s_w.cmd, (uint16_t)sizeof(s_w.cmd),
-                                s_w.ipd_link, f->len) == 0U)
+                                0U, f->len) == 0U)
         {
             esp12_set_info("cipsend cmd err");
             return;
@@ -1175,20 +956,48 @@ static void esp12_sm(void)
         case ESP12_ST_SETTLE:
             if (Timer_Timeout(&s_w.t_step, ESP12_SETTLE_MS) != 0U)
             {
+                /* 官方 7-2 每次 SendAT_WaitResp 前都会清 RX 缓冲；这里复位后的启动日志也清掉，
+                   免得旧字节和第一条 AT 的 "OK" 粘成一行、识别不到。 */
+                Uart_FlushRx(ESP12_UART_CH);
                 esp12_enter(ESP12_ST_AT_PROBE);
             }
             break;
 
         case ESP12_ST_AT_PROBE:
-            r = esp12_wait(ESP12_EV_OK_MASK, ESP12_PROBE_MS, ESP12_PROBE_TRIES, "AT");
-            if (r == 1)
+            if (s_w.sub == 0U)
             {
-                esp12_enter(ESP12_ST_SET_MODE);
+                r = esp12_wait(ESP12_EV_OK_MASK, ESP12_PROBE_MS, ESP12_PROBE_TRIES, "AT");
+                if (r == 1)
+                {
+                    esp12_enter(ESP12_ST_SET_MODE);
+                }
+                else if (r < 0)
+                {
+                    /* AT 多轮无应答：可能是上次透传连接断开后 ESP 仍停在 CIPMODE=1，
+                       此时 AT 被当透传数据发走（MCU 软复位不断 ESP 电、PE7 复位没生效时）。
+                       按旧 ESP8266 工程的做法：静默 1s → 发 "+++" 退出透传 → 静默 1s → 再探 AT。 */
+                    esp12_set_info("AT no reply, exit tp");
+                    printf("[WIFI] AT no reply, send +++ (exit transparent)\r\n");
+                    s_w.sub = 1U;
+                    s_w.t_quiet = Board_Millis();
+                }
             }
-            else if (r < 0)
+            else if (s_w.sub == 1U)
             {
-                esp12_set_info("AT no reply");
-                esp12_rewind(ESP12_ST_SETTLE);
+                if (Timer_Timeout(&s_w.t_quiet, ESP12_TP_QUIET_MS) != 0U)
+                {
+                    Uart_Write(ESP12_UART_CH, (const uint8_t *)"+++", 3U);
+                    s_w.t_quiet = Board_Millis();
+                    s_w.sub = 2U;
+                    printf("[WIFI] TX +++\r\n");
+                }
+            }
+            else
+            {
+                if (Timer_Timeout(&s_w.t_quiet, ESP12_TP_QUIET_MS) != 0U)
+                {
+                    esp12_enter(ESP12_ST_AT_PROBE);   /* sub=0，下一轮重新发 AT */
+                }
             }
             break;
 
@@ -1206,13 +1015,19 @@ static void esp12_sm(void)
             break;
 
         case ESP12_ST_JOIN:
-#if ESP12_MODE_AP
-            r = esp12_wait(ESP12_EV_OK_MASK, ESP12_CWSAP_MS, ESP12_JOIN_TRIES, s_w.cmd);
-#else
+            if (s_w.sub == 0U)
+            {
+                /* 官方 7-2：AT+CWMODE=1 的 OK 后 delay_ms(500) 再发 AT+CWJAP */
+                if (Timer_Timeout(&s_w.t_step, ESP12_CWMODE_SETTLE_MS) != 0U)
+                {
+                    s_w.sub = 1U;
+                }
+                break;
+            }
             r = esp12_wait(ESP12_EV_OK_MASK, ESP12_JOIN_MS, ESP12_JOIN_TRIES, s_w.cmd);
-#endif
             if (r == 1)
             {
+                /* 官方 7-2 的流程：CWJAP → (稍等) → AT+CIPMUX=0 → CIPSTART */
                 esp12_enter(ESP12_ST_MUX);
             }
             else if (r < 0)
@@ -1226,6 +1041,16 @@ static void esp12_sm(void)
             break;
 
         case ESP12_ST_MUX:
+            if (s_w.sub == 0U)
+            {
+                /* 官方在 CWJAP 的 OK 之后是回 main 走了一段 LCD 刷新才发 CIPMUX；这里等价地等 300ms，
+                   不能像之前那样在 CWJAP 的 OK 后立刻发 CIPMUX=0（模块会拒/无回应，手机侧就连上又断）。 */
+                if (Timer_Timeout(&s_w.t_step, ESP12_JOIN_SETTLE_MS) != 0U)
+                {
+                    s_w.sub = 1U;
+                }
+                break;
+            }
             r = esp12_wait(ESP12_EV_OK_MASK, ESP12_AT_MS, ESP12_AT_TRIES, ESP12_CMD_CIPMUX);
             if (r == 1)
             {
@@ -1234,7 +1059,9 @@ static void esp12_sm(void)
             else if (r < 0)
             {
                 esp12_set_info("CIPMUX no OK");
-                esp12_rewind(ESP12_ST_JOIN);
+                /* STA：复位后默认 CIPMUX=0；即使该命令被拒也继续 CIPSTART，别退回 join 重发 CWJAP */
+                printf("[WIFI] CIPMUX no OK, continue single-connection\r\n");
+                esp12_enter(ESP12_ST_OPEN_LINK);
             }
             break;
 
@@ -1243,33 +1070,12 @@ static void esp12_sm(void)
                            ESP12_LINK_MS, ESP12_AT_TRIES, s_w.cmd);
             if (r == 1)
             {
-#if ESP12_MODE_AP
-                esp12_enter(ESP12_ST_WAIT_PEER);
-#else
                 esp12_enter(ESP12_ST_TO_TP);
-#endif
             }
             else if (r < 0)
             {
                 esp12_set_info("open link fail");
                 esp12_rewind(ESP12_ST_OPEN_LINK);
-            }
-            break;
-
-        case ESP12_ST_WAIT_PEER:
-            /* AP 模式下 "AT+CIPSERVER" 的 OK 与 "0,CONNECT" 常同批到达：
-               esp12_enter(WAIT_PEER) 会把 ev_conn 清掉，只剩 s_w.peer 为真。
-               两个条件都要认，否则永远停在这里。 */
-            if (s_w.ev_conn || s_w.peer)
-            {
-                s_w.ev_conn = false;
-                s_w.peer    = false;
-                s_w.ev_ok   = false;
-                esp12_enter(ESP12_ST_READY);
-            }
-            else if (Timer_Expired(&s_w.t_wait, ESP12_PEER_LOG_MS) != 0U)
-            {
-                esp12_set_info("wait client");
             }
             break;
 
@@ -1285,21 +1091,14 @@ static void esp12_sm(void)
             if (s_w.ev_closed)
             {
                 s_w.ev_closed = false;
-#if ESP12_MODE_AP
-                esp12_set_info("peer closed");
-                esp12_enter(ESP12_ST_WAIT_PEER);
-#else
                 esp12_set_info("link lost");
                 esp12_rewind(ESP12_ST_OPEN_LINK);
-#endif
             }
-#if !ESP12_MODE_AP
             else if (s_w.want_exit)
             {
                 s_w.want_exit = false;
                 esp12_enter(ESP12_ST_EXIT_TP);
             }
-#endif
             break;
 
         case ESP12_ST_AT_OPEN:
@@ -1351,7 +1150,6 @@ void Esp12_Init(void)
     s_w.t_step = Board_Millis();
     s_w.t_cmd  = s_w.t_step;
     s_w.t_quiet = s_w.t_step;
-    s_w.t_wait  = s_w.t_step;
     s_w.tp_ms   = s_w.t_step;
 
     Uart_FlushRx(ESP12_UART_CH);        /* 丢掉复位前的残渣 */
@@ -1359,8 +1157,7 @@ void Esp12_Init(void)
     esp12_set_info("init");
 
 #if ESP12_LOG_EN
-    Uart_Printf(UART_Debug, "[WIFI] init mode=%s\r\n",
-                (ESP12_MODE_AP != 0) ? "AP" : "STA");
+    Uart_Printf(UART_Debug, "[WIFI] init mode=STA\r\n");
 #endif
 }
 
@@ -1406,7 +1203,6 @@ const char *Esp12_StateStr(void)
         case ESP12_ST_JOIN:      return "join";
         case ESP12_ST_MUX:       return "mux";
         case ESP12_ST_OPEN_LINK: return "link";
-        case ESP12_ST_WAIT_PEER: return "peer";
         case ESP12_ST_TO_TP:     return "to_tp";
         case ESP12_ST_READY:     return "ready";
         case ESP12_ST_AT_OPEN:   return "atopen";
@@ -1481,16 +1277,12 @@ bool Esp12_SetEcho(bool on)
   */
 bool Esp12_ExitTransparent(void)
 {
-#if ESP12_MODE_AP
-    return false;                       /* AP 模式本来就不是透传 */
-#else
     if (s_w.st != ESP12_ST_READY)
     {
         return false;
     }
     s_w.want_exit = true;
     return true;
-#endif
 }
 
 /**
@@ -1500,16 +1292,12 @@ bool Esp12_ExitTransparent(void)
   */
 bool Esp12_EnterTransparent(void)
 {
-#if ESP12_MODE_AP
-    return false;
-#else
     if (s_w.st != ESP12_ST_AT_OPEN)
     {
         return false;
     }
     s_w.want_enter = true;
     return true;
-#endif
 }
 
 /**
@@ -1522,60 +1310,16 @@ bool Esp12_EnterTransparent(void)
 int Esp12_SelfTest(void)
 {
     char     cmd[ESP12_CMD_MAX];
-    uint8_t  link = 0U;
-    uint16_t decl = 0U;
-
-    /* item 1：多连接，链路 0，长度 12 */
-    if ((esp12_ipd_header("+IPD,0,12", &link, &decl) == false) ||
-        (link != 0U) || (decl != 12U))
-    {
-        return 1;
-    }
-
-    /* item 2：多连接，链路 5，长度 7 */
-    if ((esp12_ipd_header("+IPD,5,7", &link, &decl) == false) ||
-        (link != 5U) || (decl != 7U))
-    {
-        return 2;
-    }
-
-    /* item 3：单连接（不带链路号），长度 20 */
-    if ((esp12_ipd_header("+IPD,20", &link, &decl) == false) ||
-        (link != 0U) || (decl != 20U))
-    {
-        return 3;
-    }
-
-    /* item 4：非法头必须拒绝 */
-    if (esp12_ipd_header("+IPD,abc", &link, &decl) != false)
-    {
-        return 4;
-    }
-    if (esp12_ipd_header("+IPD,:", &link, &decl) != false)
-    {
-        return 4;
-    }
-    if (esp12_ipd_header("+IPD,0,12x", &link, &decl) != false)
-    {
-        return 4;
-    }
 
     /* item 5：CIPSEND 命令行 */
     if (esp12_build_cipsend(cmd, (uint16_t)sizeof(cmd), 0U, 12U) == 0U)
     {
         return 5;
     }
-#if ESP12_MODE_AP
-    if (strcmp(cmd, "AT+CIPSEND=0,12") != 0)
-    {
-        return 5;
-    }
-#else
     if (strcmp(cmd, "AT+CIPSEND=12") != 0)
     {
         return 5;
     }
-#endif
 
     /* item 6：队列能塞满 ESP12_TXQ_DEPTH 条，第 DEPTH+1 条必须失败 */
     if (s_w.q_cnt == 0U)
@@ -1638,9 +1382,6 @@ const rl_driver_t RlDrv_Wifi =
   *   WIFI_STA_Mode_Init:      "AT" → "AT+CWMODE=1" → "AT+CWJAP=.."
   *   WIFI_TCP_Transparent_Init: "AT+CIPMUX=0" → "AT+CIPSTART=\"TCP\",.."
   *                             → "AT+CIPMODE=1" → "AT+CIPSEND"（等 '>'）
-  *   WIFI_AP_Mode_Init:       "AT+CWMODE=2" → "AT+CWSAP=ssid,pwd,ch,ecn"
-  *                             → "AT+CIPMUX=1" → "AT+CIPSERVER=1,port" → 等 CONNECT
-  *   ESP12_AP_IPD_Parse:      "+IPD,<link>,<len>:" 状态机（这里换成 esp12_ipd_header
   *                             + 按长度计数收字节）
   *   WIFI_Exit_Transparent:   delay 1200 → "+++" → delay 1200（这里改成 1s 静默 + CIPMODE=0）
   *

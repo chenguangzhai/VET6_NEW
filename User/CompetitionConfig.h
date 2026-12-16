@@ -27,6 +27,22 @@
 #define APP_ROLE_GATEWAY        1
 #endif
 
+/* ==================== 上云链路 / 调试模式开关（编译期固定） ==================== */
+/* CLOUD_VIA_WIFI：网关上云走哪条链路，两条链路发**同一份官方数组报文**、同一 broker/topic。
+   0 = 4G EC600M（UART4，正式比赛默认，固件里保留 Cell 路径）
+   1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）
+   改完必须重新编译烧录；节点/网关的 LoRa/ZigBee 链路与此无关。 */
+#ifndef CLOUD_VIA_WIFI
+#define CLOUD_VIA_WIFI          0
+#endif
+
+/* WIFI_AT_PASSTHROUGH：1 = USART1(PC 助手) ↔ USART2(ESP-12F) 逐字节透传（官方实验 7-1
+   口径），PC 直接手发 AT 看原始回应；此模式跳过 CLI/Role/MQTT 业务，仅调试用。
+   正常比赛/上云必须为 0。 */
+#ifndef WIFI_AT_PASSTHROUGH
+#define WIFI_AT_PASSTHROUGH     0
+#endif
+
 /* ==================== 二、USART3 无线链路（编译期固定） ==================== */
 /* 0 = LoRa（255MESH 模块），1 = ZigBee（E18 模块）。
    改完必须重新编译 + 烧录，烧进去就固定；节点与网关必须用同一个值。
@@ -50,24 +66,14 @@
    烧录后可用串口 `lora info` 读回确认。 */
 #define LORA_NETWORK_ID         0x000000UL
 
-/* ==================== 五、WiFi（ESP-12F，USART2） ==================== */
-/* 0 = STA 客户端（连路由器/热点），1 = AP 热点 + TCP 服务器（网关常用）。
-   网关做 AP 时改 AP_SSID/AP_PWD/TCP_PORT；节点做 STA 时改 STA_SSID/STA_PWD/
-   TCP_SERVER_IP/TCP_SERVER_PORT，两边要配套。 */
-#define ESP12_MODE_AP           0
-
-/* STA 模式：要连的路由器/热点 和 TCP 服务器 */
+/* ==================== 五、WiFi（ESP-12F，USART2，STA 唯一模式） ==================== */
+/* 2026-12-16：AP 分支已从 esp12.c 彻底删除，驱动只剩 STA。
+   WiFi 上云时（CLOUD_VIA_WIFI=1）连下面的热点，TCP 目标是第三节的官方 MQTT broker。
+   现场把下面两行改成实际热点名/密码；仓库里保持占位符，真实密码不要提交。 */
 #define ESP12_STA_SSID          "your-ssid"          /* TODO 现场改成路由器/热点名 */
 #define ESP12_STA_PWD           "your-password"      /* TODO 现场改成实际密码 */
-#define ESP12_TCP_SERVER_IP     "192.168.4.2"        /* TODO 现场改成服务器 IP */
-#define ESP12_TCP_SERVER_PORT   8080U                /* TODO 现场改成服务器端口 */
-
-/* AP 模式：本板热点和 TCP 服务器端口 */
-#define ESP12_AP_SSID           "your-ap-ssid"       /* TODO 现场热点名 */
-#define ESP12_AP_PWD            "your-password"      /* TODO 现场热点密码，至少 8 位 */
-#define ESP12_AP_CHANNEL        1U                   /* 1..13 */
-#define ESP12_AP_ENC            3U                   /* 0=OPEN，3=WPA2_PSK */
-#define ESP12_TCP_PORT          8080U                /* 本机 TCP 服务器端口 */
+#define ESP12_TCP_SERVER_IP     "113.249.110.7"      /* 官方 MQTT broker（与 4G 同一台） */
+#define ESP12_TCP_SERVER_PORT   1883U                /* MQTT TCP 端口 */
 
 /* ==================== 六、ZigBee（E18，USART3） ==================== */
 #define ZIGBEE_DEF_DEVTYPE      0U                   /* 0=协调器，1=路由器，2=终端，3=休眠终端 */
@@ -96,5 +102,9 @@
 /* RS485 轮询周期（毫秒） */
 #define SENSOR_POLL_MS          1000U
 #define RELAY_POLL_MS           1000U
+
+/* 说明：CLOUD_VIA_WIFI=1 时，mqtt_tcp.c 用第三节的 CELL_MQTT_*（官方 clientID/topic/
+   账号）连 ESP12_TCP_SERVER_IP:PORT，与 4G 路径完全同一份配置、同一格式（官方数组）。
+   两者只是传输层不同（EC600M AT+QMT vs ESP8266 透传二进制 MQTT），业务层 role.c 共用。 */
 
 #endif /* __COMPETITION_CONFIG_H */

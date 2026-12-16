@@ -1,23 +1,20 @@
 /**
-  * WiFi 驱动（ESP-12F / ESP8266 AT 固件）：STA 透传客户端 或 AP TCP 服务器
+  * WiFi 驱动（ESP-12F / ESP8266 AT 固件）：STA 透传客户端
   *
-  * ==================== 两种工作模式（ESP12_MODE_AP 选择） ====================
-  *   STA（默认 0）：板子连路由器/热点，向服务器建 TCP 后进透传
-  *       AT → AT+CWMODE=1 → AT+CWJAP="ssid","pwd" → AT+CIPMUX=0
-  *       → AT+CIPSTART="TCP","ip",port → AT+CIPMODE=1 → AT+CIPSEND → 透传
-  *       透传后串口收到的每个字节都是用户数据，发送就是往串口写。
-  *   AP（1）：板子起热点 + TCP 服务器（网关角色，手机/节点连上来）
-  *       AT → AT+CWMODE=2 → AT+CWSAP="ssid","pwd",ch,ecn → AT+CIPMUX=1
-  *       → AT+CIPSERVER=1,port → 等 n,CONNECT → 就绪
-  *       非透传：收 +IPD,<link>,<len>:<data> 由驱动拆包，发 AT+CIPSEND=<link>,<len>。
-  *
-  * ==================== 现场配置位置 ====================
-  *   ESP12_MODE_AP、STA/AP 的 SSID/密码、TCP 服务器 IP/端口
+  * ==================== 工作模式（STA，唯一） ====================
+ *   STA：板子连路由器/热点，向服务器建 TCP 后进透传
+ *       AT → AT+CWMODE=1 → AT+CWJAP="ssid","pwd" → AT+CIPMUX=0
+ *       → AT+CIPSTART="TCP","ip",port → AT+CIPMODE=1 → AT+CIPSEND → 透传
+ *       透传后串口收到的每个字节都是用户数据，发送就是往串口写。
+ *   2026-12-16：AP 分支已全部删除；PC↔ESP 手发 AT 用 WIFI_AT_PASSTHROUGH 串口桥。
+ * 
+ * ==================== 现场配置位置 ====================
+  *   STA 的 SSID/密码、TCP 服务器 IP/端口
   *   统一在 User/CompetitionConfig.h 修改；上线前用串口 `link` 看
   *   wifi 状态到 "ready" 才算通。
   *
   * ==================== 与例程的关系 ====================
-  *   AT 命令顺序、+IPD 拆包格式、+++ 退出透传抄自实验 7-2 esp12.c；
+  *   AT 命令顺序、+++ 退出透传抄自实验 7-2 esp12.c；
   *   例程「发一条 AT 就 while 等 OK」的写法全部改成
   *   发命令 → 记时刻 → 每圈查 Timer_Timeout 的状态机，Task 单次 < 2ms。
   */
@@ -28,11 +25,10 @@
 #include <stdbool.h>
 #include "uart_app.h"       /* UART_WIFI */
 #include "radiolink.h"      /* rl_driver_t：导出 RlDrv_Wifi */
-#include "CompetitionConfig.h"   /* ESP12_MODE_AP、SSID/密码/TCP 参数 */
+#include "CompetitionConfig.h"   /* STA SSID/密码/TCP 参数 */
 
 /* ==================== 编译开关 ==================== */
 
-/* ESP12_MODE_AP（1=AP 热点+TCP服务器 / 0=STA 客户端）在 User/CompetitionConfig.h。 */
 
 /* 1 = 收发都往 USART1 打日志，现场排查用；定版可关 */
 #define ESP12_LOG_EN        1
@@ -40,7 +36,7 @@
 /* USART2(PA2/PA3) 115200，与蓝牙共用一路；选通/复位由 RadioLink 负责 */
 #define ESP12_UART_CH       UART_WIFI
 
-/* STA/AP 现场参数（SSID、密码、TCP 服务器 IP/端口、AP 热点参数）
+/* STA 现场参数（SSID、密码、TCP 服务器 IP/端口）
    统一在 User/CompetitionConfig.h，本文件只保留缓冲和队列等驱动内部常量。 */
 
 /* ==================== 缓冲与队列 ==================== */
@@ -72,7 +68,7 @@ void Esp12_Init(void);
 void Esp12_Task(void);
 
 /**
-  * 函    数：链路是否已可收发（透传就绪，或 AP 模式已等到客户端连入）
+  * 函    数：链路是否已可收发（透传就绪）
   * 参    数：无
   * 返 回 值：true = 可收发
   */
@@ -107,9 +103,9 @@ void Esp12_SetRxHandler(void (*cb)(const uint8_t *data, uint16_t len));
 const char *Esp12_Info(void);
 
 /**
-  * 函    数：纯软件自检：+IPD 头解析、CIPSEND 命令行、发送队列（不碰串口）
+  * 函    数：纯软件自检：CIPSEND 命令行、发送队列（不碰串口）
   * 参    数：无
-  * 返 回 值：0 = 全过；1..3 = +IPD 解析失败；4 = 非法头未拒绝；5 = CIPSEND 组包错；
+  * 返 回 值：0 = 全过；5 = CIPSEND 组包错；
   *           6 = 队列深度/满队行为错；7 = 状态串为空
   */
 int Esp12_SelfTest(void);

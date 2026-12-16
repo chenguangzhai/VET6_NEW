@@ -269,6 +269,11 @@ bool RadioLink_Init(void)
   {
     const rl_desc_t *d = desc_find(RL_MOD_WIFI);
 
+    /* ESP-12F 是硬件默认选通，不走 RadioLink_Select 的补切复位路径；而 SWD 软复位/重烧 MCU
+       不会给 ESP 断电，模块会保留上一次的 CIPMUX/CIPSERVER 状态（例如 AP 测试后 CIPMUX=1）。
+       这样 STA 流程里的 AT+CIPMUX=0 会被拒，表现为手机热点“连上又断开”的循环。
+       所以这里先硬件复位 ESP 一次（PE7 200ms 脉冲），再 Esp12_Init。 */
+    Board_ModuleReset(BOARD_MODULE_WIFI);
     if ((d != NULL) && (d->drv->init != NULL))
     {
       d->drv->init();

@@ -89,7 +89,9 @@ SysTick 推动。
 | 链路 | `LINK_USE_ZIGBEE` | 0=LoRa，1=ZigBee |
 | 4G MQTT | `CELL_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 服务器、账号/设备名、上下行 Topic |
 | LoRa | `LORA_NETWORK_ID` | 24 位网络 ID，节点与网关一致 |
-| WiFi | `ESP12_MODE_AP`、`ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT`、`ESP12_AP_SSID/PWD/CHANNEL/ENC`、`ESP12_TCP_PORT` | STA/AP 模式、热点名/密码、TCP 地址 |
+| 云出口 | `CLOUD_VIA_WIFI` | 网关上云走哪条链路：0=4G EC600M（默认），1=WiFi ESP-12F。两条路发同一份官方数组、同一 broker/topic |
+| WiFi（STA） | `ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT` | 热点名/密码、TCP 地址（AP 已从驱动删除，只剩 STA） |
+| 调试 | `WIFI_AT_PASSTHROUGH` | 1=USART1↔USART2 串口 AT 透传桥（官方实验 7-1 口径），跳过业务；默认 0 |
 | ZigBee | `ZIGBEE_DEF_DEVTYPE`、`ZIGBEE_DEF_PANID` | 默认设备角色、PANID |
 | NB-IoT | `NB_APN`、`NB_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | APN 与平台 MQTT 参数 |
 | 业务 | `ROLE_NODE_REPORT_MS`、`ROLE_MOTOR_REPORT_MS`、`ROLE_GATEWAY_PUB_MS`、`SENSOR_ADDR_AIR`、`RELAY_ADDR`、`SENSOR_POLL_MS`、`RELAY_POLL_MS` | 上报周期、RS485 从站地址和轮询周期 |
@@ -121,6 +123,31 @@ SysTick 推动。
 > 注意：`tools/build_roles.ps1` 是按旧的“默认 NODE1”写的，当前默认 GATEWAY 时
 > 它给 NODE2 变体追加的宏会与 `APP_ROLE_GATEWAY=1` 冲突（#error）。该脚本暂未改；
 > 跑六组变体请按上表在 Keil 里改 Define，或复制工程后显式传全三个角色宏。
+
+### 5.1 云出口二选一：4G / WiFi 共用同一条上云路径
+
+网关上云（`role_cloud_ready()` / `role_cloud_send()`，`User/role.c`）只有一份业务出口：
+
+- `CLOUD_VIA_WIFI=0`（默认，正式比赛）：EC600M 4G，UART4，`Cell_Publish()`（AT+QMTPUB，`ec600m.c`）；
+- `CLOUD_VIA_WIFI=1`：ESP-12F WiFi，USART2 STA 透传 + 精简 MQTT 客户端 `Application/Middle/MqttTcp/mqtt_tcp.c`。
+
+两条路**共用 `CompetitionConfig.h` 第三节的 `CELL_MQTT_*`**（broker、clientID、账号、上下行 Topic 完全一样），
+payload 也统一为**官方实验 13 的 JSON 属性数组**：
+`[{"id":"Temp","value":"25.2"},{"id":"Hum","value":"60.0"},...]`；
+状态回传同为数组 `[{"id":"led","value":"50"}]`；下行 `[{"id":"led","value":"50"}]` 经 `Role_ApplyDownlink()` 执行。
+即“连上网络之后 4G 和 WiFi 走同一个路径上 MQTT”，只是传输层不同。
+
+切换：改 `User/CompetitionConfig.h` 的 `CLOUD_VIA_WIFI`（或在 Keil Define 追加 `CLOUD_VIA_WIFI=1`），
+Rebuild 烧录。WiFi 上云时 `RadioLink` 的 WiFi 槽自动为 `RL_MOD_WIFI`（`radiolink.h`），
+`Role_Init()` 里用 `MqttTcp_Init()`/`MqttTcp_OnRx` 代替 `Cell_Init()`/`Cell_SetDownlink`。
+
+### 5.2 串口 AT 透传桥：`WIFI_AT_PASSTHROUGH`
+
+`WIFI_AT_PASSTHROUGH=1` 时，`main()` 在打印 `[SYS]` 后直接进 `UartPassthrough_Task()`：
+USART1（PC 串口助手）↔ USART2（ESP-12F）双向逐字节转发（每片 ≤16B，放主循环、不在 ISR 里），
+等价官方实验 7-1 的透传；此时**不初始化任何业务/外设/CLI/MQTT**，仅调试 WiFi 模块用。
+PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `RadioLink_Init()`，ESP 不会被硬复位：
+若 ESP 还停在之前 MQTT 的 `CIPMODE=1` 透传态看不到 AT 回应，先静默 1s 发 `+++` 退出透传再发 AT。
 
 ## 6. 真实引脚（2026 VET6）
 
@@ -240,6 +267,27 @@ LCD_ShowString(0, 40, "初始化中", LCD_WHITE, LCD_BLACK, LCD_16X32, LCD_modeo
 ```powershell
 pwsh -File tools\host_test\build_and_run.ps1
 ```
+
+### 2026-12-16 main 分支移植（WiFi 上云 / STA-only / 透传桥 / 格式统一）
+
+- `GATEWAY + LoRa + CLOUD_VIA_WIFI=0`：0 Error / 0 Warning，Code/RO/RW/ZI = 91020 / 6676 / 472 / 29936；
+- `GATEWAY + CLOUD_VIA_WIFI=1`（WiFi 上云版）：0 Error / 0 Warning，89364 / 6676 / 472 / 30992；
+- `WIFI_AT_PASSTHROUGH=1`（串口 AT 透传桥）：0 Error / 0 Warning，8500 / 468 / 120 / 6264；
+- 宿主 JSON 80/80、Modbus 70/70；
+- **上板实测（WiFi 上云版，ZET6 练手板 + ESP-12F，官方 broker 113.249.110.7:1883）**：
+  串口 `AT+CIPSTART="TCP","113.249.110.7",1883` → `-> ready` → `[MQTT] CONNACK ok` → `[MQTT] SUBACK ok`；
+  用平台前端同款 web 凭证（从平台前端 app.js 取，运行前设环境变量
+  `PLATFORM_MQTT_USER` / `PLATFORM_MQTT_PWD`，不写进仓库）向 `/152/ZNWLSXYJPT01/function/get` 下发
+  `[{"id":"led","value":"50"}]`，板子回 `/152/ZNWLSXYJPT01/property/post`：`[{"id":"led","value":"50"}]`；
+  串口同步 `[MQTT] downlink 27B` → `[ROLE] GATEWAY downlink led=50%` → `[ROLE] GATEWAY state [...]`。
+  验证脚本 `tools/wifi_bridge/mqtt_probe.py`（纯标准库，web 凭证下发）。
+- 串口 AT 透传版上板实测：启动横幅正常；`+++` 退出 ESP 透传态后手发 `AT` 回显 `AT\r\n\r\nOK\r\n`。
+- **4G 路径（CLOUD_VIA_WIFI=0）仅编译/静态验证**（手上无 4G 模块 + SIM），上板前仍需实测。
+- 产物：`build/release/VET6_StdPeriph_GATEWAY_4G.hex`、`VET6_StdPeriph_GATEWAY_WIFI.hex`、
+  `VET6_StdPeriph_AT_PASSTHROUGH.hex`；`Objects/VET6_StdPeriph.hex` 当前为 GATEWAY_WIFI。
+- WiFi/AP/格式说明：AP 已删除（`esp12.c` 只剩 STA）；`TEST_WIFI_BRIDGE` 测试桥**未进 main**
+  （还在 `feat/wifi-test-bridge` 分支及本地 stash）。官方数组格式与 `Tools/Web/index.html`
+  的扁平格式不同，两者不通用。
 
 没有比赛板实物，因此本阶段不等同于上板验收；上板时要逐项确认模块供电、ESP/EC600M
 固件版本、RS485 地址和 LoRa 网络参数。LCD 文字还要上板确认：不花屏、字号/颜色/背景/

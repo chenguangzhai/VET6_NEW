@@ -58,7 +58,11 @@ typedef enum
  * 填成别的槽位的模块会被忽略（开机打印一行、link 状态里标 cfg broken），退回硬件默认。
  */
 #ifndef RL_CFG_WIFI_BLE_SLOT
-#define RL_CFG_WIFI_BLE_SLOT        RL_MOD_NONE     /* USART2：默认空着 */
+#  if CLOUD_VIA_WIFI
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_WIFI     /* USART2：WiFi 上云时使用 */
+#  else
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_NONE     /* USART2：4G 上云时默认空着 */
+#  endif
 #endif
 #ifndef RL_CFG_LORA_ZIGBEE_SLOT
 #  if LINK_USE_ZIGBEE
