@@ -95,6 +95,7 @@ SysTick 推动。
 | 上云格式 | `CLOUD_PAYLOAD_MODE` | 0=官方实验13 属性数组（默认）；1=旧网页扁平格式。协议适配层在 `Application/Middle/CloudPayload/cloud_payload.c` |
 | WiFi（STA） | `ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT` | 热点名/密码、TCP 地址（AP 已从驱动删除，只剩 STA） |
 | 调试 | `WIFI_AT_PASSTHROUGH` | 1=USART1↔USART2 串口 AT 透传桥（官方实验 7-1 口径），跳过业务；默认 0 |
+| 板载外设 | `BOARD_HAS_FLASH` / `BOARD_HAS_RTC` / `BOARD_HAS_LCD` / `BOARD_HAS_TOUCH` / `BOARD_HAS_CAN` / `BOARD_HAS_BUZZER` / `BOARD_HAS_RC522` | 本节点有没有接这些板载外设：1=有（默认，VET6 板）；0=没接 → 不初始化、不跑 Task（练手板/缺件调试） |
 | ZigBee | `ZIGBEE_DEF_DEVTYPE`、`ZIGBEE_DEF_PANID` | 默认设备角色、PANID |
 | NB-IoT | `NB_APN`、`NB_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | APN 与平台 MQTT 参数 |
 | 业务 | `ROLE_NODE_REPORT_MS`、`ROLE_MOTOR_REPORT_MS`、`ROLE_GATEWAY_PUB_MS`、`SENSOR_ADDR_AIR`、`RELAY_ADDR`、`SENSOR_POLL_MS`、`RELAY_POLL_MS` | 上报周期、RS485 从站地址和轮询周期 |
@@ -187,6 +188,34 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 **现场真遇到新协议时**：在 `cloud_payload.c` 里加一个 `#elif CLOUD_PAYLOAD_MODE == N` 分支（或改现有分支），
 把 `CLOUD_PAYLOAD_MODE` 改成 N，Rebuild 即可；`role.c`、4G、WiFi 传输层都不用动。
 如果只是 **broker/Topic/账号** 变：只改 `CELL_MQTT_*`，不用碰适配层。
+
+### 5.4 没接的硬件不初始化：`BOARD_HAS_*` 逐项开关 + 自动探测
+
+`User/CompetitionConfig.h` 有一组“本节点有没有接”的开关（默认全 1 = VET6 比赛板全量；
+0 = 没接 → `main.c` 不初始化它、也不跑对应 Task）：
+
+| 开关 | 对应外设 | 说明 |
+|---|---|---|
+| `BOARD_HAS_FLASH` | W25Q16（PB12~PB15） | 设 0 完全不碰；=1 读 JEDEC（`FFFFFF`=没接，只打印 not found） |
+| `BOARD_HAS_RTC` | RX8010SJ + I2C2（I2C2 上只有 RTC，扫描一并受它控制） | =1 时 I2C 读失败打印 not found |
+| `BOARD_HAS_LCD` | ILI9341 LCD | 只能靠开关（写屏，无回读） |
+| `BOARD_HAS_TOUCH` | 电阻触摸 | 只能靠开关 |
+| `BOARD_HAS_CAN` | CAN1 | 只能靠开关（控制器在 MCU 内） |
+| `BOARD_HAS_BUZZER` | PC9 蜂鸣器 | 只能靠开关 |
+| `BOARD_HAS_RC522` | MFRC522 | =1 时 `RC522_Init()` 读版本：返回 0 → 不跑 `RC522_Task`（自动跳过） |
+
+**自动探测（开关=1 时仍生效）**
+- RC522：`RC522_Init()` 返回 0（没读到版本寄存器）→ `s_rc522_present=0` → 主循环不调 `RC522_Task`。
+- 4G EC600M：`AT` 连续 `EC600M_AT_NORESP_MAX`（3 轮）无响应 → 状态 `CELL_ST_ABSENT`（`cell` 命令显示 `ABSENT`），
+  **停止 5s 重连循环**；板子复位后重新开始。日志：`[CELL] 连续 3 次 AT 无响应，判为未接 → 停止重试（复位后重来）`。
+- W25Q16 / RX8010：初始化失败只打印 not found，之后不再使用。
+
+**不管的范围**：无线槽位（LoRa/ZigBee/4G/NB/WiFi/BLE）仍由 `LINK_USE_*` / `CLOUD_VIA_WIFI` 决定——
+它们是“选哪个模块”的开关、不是“有没有接”的探测。LoRa 目前仍是 255MESH 的 `ATWR/ATCI` 驱动
+（`[LORA] cfg no reply` 后进“假 ready”）；E22-400T22D 的适配没做（用户说先忽略 LoRa 模块）。
+
+**练手板（只有 WiFi/串口）示例**：`BOARD_HAS_*` 七个全 0；`CLOUD_VIA_WIFI=1`（WiFi 上云）；要 LoRa 槽就设
+`RL_CFG_LORA_ZIGBEE_SLOT=RL_MOD_NONE`（可通过 Keil Define）。这样启动只剩 PWM/ADC/RadioLink/Role/CLI 的日志。
 
 ## 6. 真实引脚（2026 VET6）
 
@@ -326,6 +355,11 @@ pwsh -File tools\host_test\build_and_run.ps1
   `RL_CFG_WIFI_BLE_SLOT` / `RL_CFG_4G_NB_SLOT` 默认按它们推导，并加 `LINK_USE_BLE && CLOUD_VIA_WIFI`
   的 `#error`。四组编译全 0 Error / 0 Warning：默认 4G 91144、WiFi 89488、`LINK_USE_BLE=1` 91144、
   `LINK_USE_NB=1` 91144（只改槽位常量，尺寸不变）；冲突组合 gcc -E 已验证报 #error。宿主 4 套测试全过。
+- **2026-12-16 晚 没接的硬件不初始化（A+B）**：`BOARD_MIN_INIT` 删掉，`CompetitionConfig.h` 换成 7 个
+  `BOARD_HAS_*` 逐项开关（默认全 1）；`main.c` 逐项 `#if` 包住初始化 + 对应 Task；`RC522_Init()` 返回值
+  门控 `RC522_Task`；`ec600m.c`/`cell.h` 加 `CELL_ST_ABSENT`（AT 连续 3 轮无响应→停重试）。默认全 1 编译
+  0/0：Code 91260 / RO 6780 / RW 476 / ZI 29940；`BOARD_HAS_*` 全 0：89708 / 6780 / 472 / 29944，0/0。
+  宿主 4 套测试全过。**未上板**。
 - 产物：`build/release/VET6_StdPeriph_GATEWAY_4G.hex`、`VET6_StdPeriph_GATEWAY_WIFI.hex`、
   `VET6_StdPeriph_AT_PASSTHROUGH.hex`；`Objects/VET6_StdPeriph.hex` 当前为 GATEWAY_WIFI。
 - **2026-12-16 晚 适配层（cloud_payload）**：`role.c` 改调 `CloudPayload_*`；新增

@@ -64,6 +64,7 @@
 #define EC600M_PUB_RESULT_MS      5000U /* 等 +QMTPUB 结果的上限 */
 #define EC600M_PUB_FAIL_MAX       3U    /* 连续失败几次就判定链路坏了去重连 */
 #define EC600M_OPEN_RETRY_MAX     2U    /* QMTOPEN 错误码重试次数 */
+#define EC600M_AT_NORESP_MAX      3U    /* 连续几轮 AT 无响应就判模块未接：停重试（实测约 3*(12+5)s） */
 
 /* 日志统一出口：只走调试串口，不用 printf（避免和 Keil 半主机/重定向纠缠） */
 #define EC_LOG(...)               Uart_Printf(UART_Debug, __VA_ARGS__)
@@ -107,6 +108,7 @@ static struct
     bool pub_ack_seen;          /* 当前发布收到 +QMTPUB 结果 */
     bool pub_ack_ok;            /* 上述结果是否成功 */
 
+    uint8_t at_noresp;          /* 连续“AT 无响应”的轮数（收到过 OK 就清零） */
     uint8_t open_retry;         /* QMTOPEN 错误码已重试次数 */
     uint8_t pub_fail_streak;    /* 发布连续失败次数 */
 
@@ -1030,6 +1032,7 @@ static void ec600m_state_at(void)
 {
     if (s_ec.got_ok)
     {
+        s_ec.at_noresp = 0U;        /* 模块回过 OK：清掉“无响应”计数 */
         ec600m_enter(CELL_ST_NET);
         /* 先请求一次 GPRS 附着（已附着时模块回 ERROR，忽略；随后靠 CGATT? 确认） */
         ec600m_send("AT+CGATT=1\r\n");
@@ -1043,6 +1046,21 @@ static void ec600m_state_at(void)
     }
     if (ec600m_elapsed(s_ec.t_enter) >= EC600M_AT_TIMEOUT_MS)
     {
+        if (s_ec.at_noresp < 255U)
+        {
+            s_ec.at_noresp++;
+        }
+        if (s_ec.at_noresp >= EC600M_AT_NORESP_MAX)
+        {
+            /* 连续多轮 AT 都没有任何回应：模块没接/没供电/接线错。
+               不再 5s 一循环地刷 ERROR，置 ABSENT 停住；板子复位/重新 Init 后再来。 */
+            s_ec.tx_len = 0U;
+            s_ec.tx_off = 0U;
+            ec600m_enter(CELL_ST_ABSENT);
+            EC_LOG("[CELL] 连续 %u 次 AT 无响应，判为未接 → 停止重试（复位后重来）\r\n",
+                   (unsigned)s_ec.at_noresp);
+            return;
+        }
         ec600m_goto_error("AT 无响应");
     }
 }
@@ -1170,6 +1188,10 @@ static void ec600m_task_state(void)
         }
         break;
 
+    case CELL_ST_ABSENT:
+        /* 判为未接：不再重试；等板子复位（Ec600m_Init 重新开始） */
+        break;
+
     default:
         ec600m_enter(CELL_ST_IDLE);
         break;
@@ -1272,7 +1294,8 @@ static const char *const s_state_str[] =
     "CONN",  /* CELL_ST_CONN  */
     "SUB",   /* CELL_ST_SUB   */
     "READY", /* CELL_ST_READY */
-    "ERR"    /* CELL_ST_ERROR */
+    "ERR",   /* CELL_ST_ERROR */
+    "ABSENT" /* CELL_ST_ABSENT */
 };
 
 const char *Ec600m_StateStr(void)

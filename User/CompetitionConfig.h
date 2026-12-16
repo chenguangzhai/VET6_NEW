@@ -57,6 +57,35 @@
 #define WIFI_AT_PASSTHROUGH     0
 #endif
 
+/* ==================== 板载外设有无（按本节点实际焊接/接线设置） ==================== */
+/* 0 = 本节点没接这个模块 → main 不初始化、也不跑它的 Task（省得打印 not found / 空读超时）。
+   1 = 有（VET6 比赛板默认全 1）。练手板/缺件时把没接的设 0。
+   能自动探测的（开关=1 时）：W25Q16 读 JEDEC、RX8010 读 I2C、RC522 读版本、EC600M 的 AT 应答
+     → 初始化失败就自动当“没接”处理（RC522 不跑 Task；4G 连续 AT 无响应进 ABSENT 停止重试）。
+   只能靠开关的：LCD、触摸、蜂鸣器、CAN（初始化只是配 MCU 自己的 GPIO/外设，回读不到在不在）。
+   I2C2 上只有 RX8010，所以 I2C2 初始化/扫描跟 BOARD_HAS_RTC 一起走。 */
+#ifndef BOARD_HAS_FLASH
+#define BOARD_HAS_FLASH         1
+#endif
+#ifndef BOARD_HAS_RTC
+#define BOARD_HAS_RTC           1
+#endif
+#ifndef BOARD_HAS_LCD
+#define BOARD_HAS_LCD           1
+#endif
+#ifndef BOARD_HAS_TOUCH
+#define BOARD_HAS_TOUCH         1
+#endif
+#ifndef BOARD_HAS_CAN
+#define BOARD_HAS_CAN           1
+#endif
+#ifndef BOARD_HAS_BUZZER
+#define BOARD_HAS_BUZZER        1
+#endif
+#ifndef BOARD_HAS_RC522
+#define BOARD_HAS_RC522         1
+#endif
+
 /* ==================== 二、无线槽位选择（编译期固定） ==================== */
 /* 三个槽位各组二选一（三选二），都靠选通脚切换，同一时刻只能开一个：
      USART2：WiFi(ESP-12F) / 蓝牙(RC6621A)  → CLOUD_VIA_WIFI 或 LINK_USE_BLE

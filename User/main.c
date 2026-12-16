@@ -59,6 +59,10 @@ static void Led_Heartbeat_Task(void)
 }
 #endif
 
+#if BOARD_HAS_RC522
+static uint8_t s_rc522_present;   /* RC522_Init() 结果：1 = 芯片在，0 = 没接/没供电 */
+#endif
+
 /**
   * 函    数：程序主入口
   * 参    数：无
@@ -104,6 +108,8 @@ int main(void)
   /* 先初始化 PWM 调光为 0%（PA0 输出低电平，上电不闪灯）。 */
   PwmLight_Init();
 
+  /* 下面的 BOARD_HAS_* 开关在 User/CompetitionConfig.h：本节点没接的模块直接不初始化。 */
+#if BOARD_HAS_FLASH
   /* 初始化 PB12~PB15 上的 W25Q16 并读取 JEDEC ID，确认焊片能通信。 */
   if (W25Q16_Init() == 0)
   {
@@ -113,8 +119,10 @@ int main(void)
   {
     printf("[FLASH] W25Q16 not found (JEDEC=%06lX)\r\n", (unsigned long)W25Q16_JedecId());
   }
+#endif
 
-  /* 初始化 PB10/PB11 软件 I2C2 总线（开漏输出），然后扫描挂在上面的器件。 */
+#if BOARD_HAS_RTC
+  /* I2C2（PB10/PB11）上只有 RX8010SJ：初始化软件 I2C2 并扫描挂在上面的器件。 */
   I2C2_Init();
   {
     uint8_t found[8];
@@ -145,18 +153,24 @@ int main(void)
       printf("[RTC] RX8010 not found\r\n");
     }
   }
+#endif
 
+#if BOARD_HAS_LCD
   /* 初始化 ILI9341 LCD，并在左上角画一块 16x16 红色测试块。 */
   LCD_Init();
   LCD_FillRect(0, 0, 16, 16, LCD_RED);
   printf("[LCD] ILI9341 init done\r\n");
   /* LCD 初始化内部有约 440ms 复位/启动延时，完成后补喂一次狗。 */
   Board_Watchdog_Feed();
+#endif
 
+#if BOARD_HAS_TOUCH
   /* 初始化电阻触摸（CS2=PD11、PEN=PD10 与 LCD 共用 SPI）。 */
   Touch_Init();
   printf("[TOUCH] ready (CS2=PD11 PEN=PD10)\r\n");
+#endif
 
+#if BOARD_HAS_CAN
   /* 初始化 CAN1 重映射 3（PD0=RX、PD1=TX），速率 500kbps。 */
   if (CAN_BusInit() == 0)
   {
@@ -166,13 +180,19 @@ int main(void)
   {
     printf("[CAN] init failed\r\n");
   }
+#endif
 
+#if BOARD_HAS_BUZZER
   /* 初始化 PC9 蜂鸣器为空闲电平（高电平响，初始化后保持静音）。 */
   Buzzer_Init();
   printf("[APP] buzzer(PC9) ready\r\n");
+#endif
 
-  /* 初始化 PE2~PE6 软件 SPI 上的 MFRC522；初始化失败时读卡时再报错。 */
-  (void)RC522_Init();
+#if BOARD_HAS_RC522
+  /* 初始化 PE2~PE6 软件 SPI 上的 MFRC522；返回值 1=芯片在，0=没接/没供电。
+     没在的话主循环就不跑 RC522_Task，省得一直空读 SPI。 */
+  s_rc522_present = RC522_Init();
+#endif
 
   /* ==================== 三、公共 ADC 采集启动 ==================== */
   /* 配置 PC0/PC1/PC2 为模拟输入，启动 ADC1 三通道连续扫描 + DMA1_Channel1。
@@ -213,14 +233,23 @@ int main(void)
     /* 无线槽位调度：推进复位/稳定时序，并驱动当前 owner 的 WiFi/BLE/ZigBee/NB 状态机。 */
     RadioLink_Task();
 
-    /* RC522 读卡轮询：约 300ms 一次，检测到新卡会交给当前角色处理。 */
-    RC522_Task();
+#if BOARD_HAS_RC522
+    /* RC522 读卡轮询：只有初始化时读到版本的芯片才轮询（没接 = 不跑）。 */
+    if (s_rc522_present != 0U)
+    {
+      RC522_Task();
+    }
+#endif
 
+#if BOARD_HAS_TOUCH
     /* 电阻触摸轮询：每 20ms 取一次坐标并更新触摸状态。 */
     Touch_Task();
+#endif
 
+#if BOARD_HAS_BUZZER
     /* 蜂鸣器非阻塞节拍：推进 Buzzer_Beep 设定的响/停时序。 */
     Buzzer_Task();
+#endif
 
     /* 命令台：把 USART1 收到的整行命令解析并执行（debug 调试用）。 */
     Cli_Task();

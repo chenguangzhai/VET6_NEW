@@ -325,7 +325,7 @@ int Role_SelfTest(void)
 
 static uint32_t s_node2_report_ms;
 /* 上电状态与官方一致是 HOME（node/main.c:80）；若初值给 FAULT，
-   第一圈主循环就会先往平台报一次"2 急停"。 */
+   第一圈主循环就会先往平台报一次 "2 急停"。 */
 static motor_stat_t s_node2_last_stat = MOTOR_STAT_HOME;
 static char s_node2_json[LORA_JSON_MAX];
 

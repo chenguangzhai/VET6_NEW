@@ -43,7 +43,8 @@ typedef enum
     CELL_ST_CONN,
     CELL_ST_SUB,
     CELL_ST_READY,
-    CELL_ST_ERROR
+    CELL_ST_ERROR,
+    CELL_ST_ABSENT      /* 连续 AT 无响应被判为未接：停止重试，等复位重新 init */
 } cell_state_t;
 
 /* 下行回调：收到平台 JSON 时调用（在 Cell_Task 上下文） */
