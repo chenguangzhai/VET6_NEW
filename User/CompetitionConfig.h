@@ -98,10 +98,11 @@
 #define RELAY_POLL_MS           1000U
 
 /* ==================== 九、WiFi 上下行测试桥（ZET6 + ESP-12F 测试用） ==================== */
-/* 0 = 正常比赛固件（默认）；1 = 测试桥：只走 WiFi，PC 当平台/节点对端，不要求 LoRa/4G。
-   测试完成必须改回 0。 */
+/* 0 = 正常比赛固件；1 = 测试桥：只走 WiFi，PC 当平台/节点对端，不要求 LoRa/4G。
+   本分支 feat/wifi-test-bridge 默认 1（测试态）；要正式固件请切回 main 分支。
+   若在测试分支要临时编正式固件，把这里改回 0 或 Keil Define 传 TEST_WIFI_BRIDGE=0。 */
 #ifndef TEST_WIFI_BRIDGE
-#define TEST_WIFI_BRIDGE        0
+#define TEST_WIFI_BRIDGE        1
 #endif
 
 #if TEST_WIFI_BRIDGE
