@@ -28,12 +28,22 @@
 #endif
 
 /* ==================== 上云链路 / 调试模式开关（编译期固定） ==================== */
-/* CLOUD_VIA_WIFI：网关上云走哪条链路，两条链路发**同一份官方数组报文**、同一 broker/topic。
+/* CLOUD_VIA_WIFI：网关上云走哪条链路。两条链路共用同一份 payload（格式见
+   CLOUD_PAYLOAD_MODE）、同一 broker/topic。
    0 = 4G EC600M（UART4，正式比赛默认，固件里保留 Cell 路径）
    1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）
    改完必须重新编译烧录；节点/网关的 LoRa/ZigBee 链路与此无关。 */
 #ifndef CLOUD_VIA_WIFI
 #define CLOUD_VIA_WIFI          0
+#endif
+
+/* CLOUD_PAYLOAD_MODE：上云 JSON 协议格式（4G/WiFi 共用；适配层在
+   Application/Middle/CloudPayload/cloud_payload.c）。现场协议变了就改这里/加模式：
+   0 = 官方实验13 属性数组 [{"id":"Temp","value":"25.2"},...]（默认，正赛）
+   1 = 旧自建网页 Tools/Web/index.html 的扁平格式 {"device_id":1,"temp":25.2,...}
+   两种模式的上下行都由 cloud_payload.c 集中处理，role.c 不直接拼 JSON。 */
+#ifndef CLOUD_PAYLOAD_MODE
+#define CLOUD_PAYLOAD_MODE      0
 #endif
 
 /* WIFI_AT_PASSTHROUGH：1 = USART1(PC 助手) ↔ USART2(ESP-12F) 逐字节透传（官方实验 7-1

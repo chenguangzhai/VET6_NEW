@@ -89,7 +89,8 @@ SysTick 推动。
 | 链路 | `LINK_USE_ZIGBEE` | 0=LoRa，1=ZigBee |
 | 4G MQTT | `CELL_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 服务器、账号/设备名、上下行 Topic |
 | LoRa | `LORA_NETWORK_ID` | 24 位网络 ID，节点与网关一致 |
-| 云出口 | `CLOUD_VIA_WIFI` | 网关上云走哪条链路：0=4G EC600M（默认），1=WiFi ESP-12F。两条路发同一份官方数组、同一 broker/topic |
+| 云出口 | `CLOUD_VIA_WIFI` | 网关上云走哪条链路：0=4G EC600M（默认），1=WiFi ESP-12F。两条路发同一份 payload、同一 broker/topic |
+| 上云格式 | `CLOUD_PAYLOAD_MODE` | 0=官方实验13 属性数组（默认）；1=旧网页扁平格式。协议适配层在 `Application/Middle/CloudPayload/cloud_payload.c` |
 | WiFi（STA） | `ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT` | 热点名/密码、TCP 地址（AP 已从驱动删除，只剩 STA） |
 | 调试 | `WIFI_AT_PASSTHROUGH` | 1=USART1↔USART2 串口 AT 透传桥（官方实验 7-1 口径），跳过业务；默认 0 |
 | ZigBee | `ZIGBEE_DEF_DEVTYPE`、`ZIGBEE_DEF_PANID` | 默认设备角色、PANID |
@@ -132,10 +133,10 @@ SysTick 推动。
 - `CLOUD_VIA_WIFI=1`：ESP-12F WiFi，USART2 STA 透传 + 精简 MQTT 客户端 `Application/Middle/MqttTcp/mqtt_tcp.c`。
 
 两条路**共用 `CompetitionConfig.h` 第三节的 `CELL_MQTT_*`**（broker、clientID、账号、上下行 Topic 完全一样），
-payload 也统一为**官方实验 13 的 JSON 属性数组**：
+payload 也统一（由 `cloud_payload.c` 按 `CLOUD_PAYLOAD_MODE` 生成，默认**官方实验 13 的 JSON 属性数组**）：
 `[{"id":"Temp","value":"25.2"},{"id":"Hum","value":"60.0"},...]`；
 状态回传同为数组 `[{"id":"led","value":"50"}]`；下行 `[{"id":"led","value":"50"}]` 经 `Role_ApplyDownlink()` 执行。
-即“连上网络之后 4G 和 WiFi 走同一个路径上 MQTT”，只是传输层不同。
+即“连上网络之后 4G 和 WiFi 走同一个路径上 MQTT”，只是传输层不同。协议格式见 5.3。
 
 切换：改 `User/CompetitionConfig.h` 的 `CLOUD_VIA_WIFI`（或在 Keil Define 追加 `CLOUD_VIA_WIFI=1`），
 Rebuild 烧录。WiFi 上云时 `RadioLink` 的 WiFi 槽自动为 `RL_MOD_WIFI`（`radiolink.h`），
@@ -148,6 +149,26 @@ USART1（PC 串口助手）↔ USART2（ESP-12F）双向逐字节转发（每片
 等价官方实验 7-1 的透传；此时**不初始化任何业务/外设/CLI/MQTT**，仅调试 WiFi 模块用。
 PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `RadioLink_Init()`，ESP 不会被硬复位：
 若 ESP 还停在之前 MQTT 的 `CIPMODE=1` 透传态看不到 AT 回应，先静默 1s 发 `+++` 退出透传再发 AT。
+
+### 5.3 上云 payload 适配层：以后改协议只改一处
+
+`Application/Middle/CloudPayload/{cloud_payload.c,cloud_payload.h}` 把“业务数据”和“上云 JSON 格式”
+解耦：`role.c` 不再直接拼 JSON，只调这三个函数（4G/WiFi 两条传输层共用同一份输出）。
+
+| 函数 | 作用 |
+|---|---|
+| `CloudPayload_BuildUplink(items,n,buf,cap)` | 把网关缓存的节点 JSON 组为上行 payload |
+| `CloudPayload_BuildState(id,value,buf,cap)` | 组下行执行后的状态回传 payload |
+| `CloudPayload_ParseDownlink(json,led,com0,motor,cap)` | 解析平台下发命令 |
+
+`CLOUD_PAYLOAD_MODE`（`CompetitionConfig.h`）选格式：
+- `0`（默认）：官方实验 13 属性数组 `[{"id":"Temp","value":"25.2"},...]`，状态回传 `[{"id":"led","value":"50"}]`；
+- `1`：旧自建网页 `Tools/Web/index.html` 的扁平格式 `{"device_id":1,"temp":25.2,"humi":60.0,"light":520,"smoke":100}`，
+  状态回传 `{"led":50}`；下行两种形状都兼容（都走 `Json_ParseDownlink`）。
+
+**现场真遇到新协议时**：在 `cloud_payload.c` 里加一个 `#elif CLOUD_PAYLOAD_MODE == N` 分支（或改现有分支），
+把 `CLOUD_PAYLOAD_MODE` 改成 N，Rebuild 即可；`role.c`、4G、WiFi 传输层都不用动。
+如果只是 **broker/Topic/账号** 变：只改 `CELL_MQTT_*`，不用碰适配层。
 
 ## 6. 真实引脚（2026 VET6）
 
@@ -285,6 +306,14 @@ pwsh -File tools\host_test\build_and_run.ps1
 - **4G 路径（CLOUD_VIA_WIFI=0）仅编译/静态验证**（手上无 4G 模块 + SIM），上板前仍需实测。
 - 产物：`build/release/VET6_StdPeriph_GATEWAY_4G.hex`、`VET6_StdPeriph_GATEWAY_WIFI.hex`、
   `VET6_StdPeriph_AT_PASSTHROUGH.hex`；`Objects/VET6_StdPeriph.hex` 当前为 GATEWAY_WIFI。
+- **2026-12-16 晚 适配层（cloud_payload）**：`role.c` 改调 `CloudPayload_*`；新增
+  `Application/Middle/CloudPayload/{cloud_payload.c,.h}`、`CLOUD_PAYLOAD_MODE` 开关与
+  `tools/host_test/tests/test_cloud_payload.c`（宿主测试 MODE0/MODE1 各 14/14）。
+  GATEWAY+LoRa(4G) 91144/6676/472/29936、GATEWAY+WiFi 89488/6676/472/30992、
+  GATEWAY+WiFi+扁平(MODE=1) 89456/6676/472/30992、AT 透传 8500/468/120/6264，全部 0/0；
+  宿主 test_json 80/80、test_modbus 70/70、test_cloud_payload_mode0 14/14、mode1 14/14。
+  `build/release/` 另存 `..._GATEWAY_WIFI_FLAT.hex`（MODE=1）。**适配层版未上板复验**
+  （板子在队友那里）；按 `CLOUD_PAYLOAD_MODE=0` 与改前输出逐字节相同（宿主断言比对过），行为应与前版一致。
 - WiFi/AP/格式说明：AP 已删除（`esp12.c` 只剩 STA）；`TEST_WIFI_BRIDGE` 测试桥**未进 main**
   （还在 `feat/wifi-test-bridge` 分支及本地 stash）。官方数组格式与 `Tools/Web/index.html`
   的扁平格式不同，两者不通用。

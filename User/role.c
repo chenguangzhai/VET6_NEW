@@ -49,6 +49,7 @@
 #include "radiolink.h"              /* 槽位 owner：USART3/UART4 被别的模块抢走时要停手 */
 #include "zigbee.h"                 /* 只为 ZIGBEE_USER_MAX：ZigBee 单帧 64 字节上限 */
 #include "json_util.h"
+#include "cloud_payload.h"          /* 上云 payload 适配层（官方数组/扁平网页，格式开关 CLOUD_PAYLOAD_MODE） */
 #include "pwm_light.h"              /* 网关 led 控制的是 PA0 可调灯（TIM2_CH1） */
 #include <stdlib.h>                 /* strtol：下行亮度百分比 */
 
@@ -677,11 +678,11 @@ static void gw_publish(void)
         return;                         /* 还没有节点数据，不上报空数组 */
     }
 
-    /* 官方 gw/lora.c 上报的是 [{"id":"Temp","value":"25.2"},...] 对象数组，
-       平台按 id 取属性；早期用字符串数组，平台端解析不到任何属性。 */
-    if (Json_BuildProperty(items, n, arr, sizeof(arr)) == 0U)
+    /* 组上行 payload：格式由 cloud_payload.c + CLOUD_PAYLOAD_MODE 决定
+       （默认官方实验13 属性数组 [{"id":"Temp","value":"25.2"},...]；4G/WiFi 共用）。 */
+    if (CloudPayload_BuildUplink(items, n, arr, sizeof(arr)) == 0U)
     {
-        printf("[ROLE] GATEWAY build array fail\r\n");
+        printf("[ROLE] GATEWAY build uplink fail\r\n");
         return;
     }
 
@@ -723,8 +724,10 @@ static void gw_report_state(const char *id, unsigned value)
     {
         return;
     }
-    (void)snprintf(buf, sizeof(buf), "[{\"id\":\"%s\",\"value\":\"%u\"}]",
-                   id, value);
+    if (CloudPayload_BuildState(id, value, buf, (uint16_t)sizeof(buf)) == 0U)
+    {
+        return;
+    }
     if (role_cloud_send(buf))
     {
         printf("[ROLE] GATEWAY state %s\r\n", buf);
@@ -777,7 +780,7 @@ static void Role_ApplyDownlink(const char *json)
     com0[0] = '\0';
     motor[0] = '\0';
 
-    any = Json_ParseDownlink(json, led, com0, motor, sizeof(led));
+    any = CloudPayload_ParseDownlink(json, led, com0, motor, sizeof(led));
     if (!any)
     {
         printf("[ROLE] GATEWAY downlink unknown: %s\r\n", json);

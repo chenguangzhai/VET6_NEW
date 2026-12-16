@@ -337,7 +337,7 @@
               <MiscControls>--multibyte_chars --locale=english</MiscControls>
               <Define>STM32F10X_HD,USE_STDPERIPH_DRIVER</Define>
               <Undefine />
-              <IncludePath>.\Config;.\Start;.\User;.\System;.\Library\inc;.\ThirdParty\cJSON;.\Application\App\Cli;.\Application\BSP\Adc_Key;.\Application\BSP\Adc_Sensor;.\Application\BSP\Board;.\Application\BSP\Buzzer;.\Application\BSP\CAN;.\Application\BSP\Flash_W25Q16;.\Application\BSP\I2C2;.\Application\BSP\LCD;.\Application\BSP\Motor;.\Application\BSP\Pwm;.\Application\BSP\RadioLink;.\Application\BSP\RC522;.\Application\BSP\RTC;.\Application\BSP\Sensor;.\Application\BSP\Touch;.\Application\BSP\UART;.\Application\Middle\Cell;.\Application\Middle\Json;.\Application\Middle\Key;.\Application\Middle\LoRa;.\Application\Middle\Modbus;.\Application\Middle\MqttTcp;.\Application\Middle\Radio\BLE;.\Application\Middle\Radio\NB;.\Application\Middle\Radio\WiFi;.\Application\Middle\Radio\ZigBee</IncludePath>
+              <IncludePath>.\Config;.\Start;.\User;.\System;.\Library\inc;.\ThirdParty\cJSON;.\Application\App\Cli;.\Application\BSP\Adc_Key;.\Application\BSP\Adc_Sensor;.\Application\BSP\Board;.\Application\BSP\Buzzer;.\Application\BSP\CAN;.\Application\BSP\Flash_W25Q16;.\Application\BSP\I2C2;.\Application\BSP\LCD;.\Application\BSP\Motor;.\Application\BSP\Pwm;.\Application\BSP\RadioLink;.\Application\BSP\RC522;.\Application\BSP\RTC;.\Application\BSP\Sensor;.\Application\BSP\Touch;.\Application\BSP\UART;.\Application\Middle\Cell;.\Application\Middle\CloudPayload;.\Application\Middle\Json;.\Application\Middle\Key;.\Application\Middle\LoRa;.\Application\Middle\Modbus;.\Application\Middle\MqttTcp;.\Application\Middle\Radio\BLE;.\Application\Middle\Radio\NB;.\Application\Middle\Radio\WiFi;.\Application\Middle\Radio\ZigBee</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -610,6 +610,11 @@
               <FileName>lora.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Application\Middle\LoRa\lora.c</FilePath>
+            </File>
+            <File>
+              <FileName>cloud_payload.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Application\Middle\CloudPayload\cloud_payload.c</FilePath>
             </File>
             <File>
               <FileName>modbus_rtu.c</FileName>

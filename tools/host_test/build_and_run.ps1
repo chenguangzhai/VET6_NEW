@@ -1,4 +1,4 @@
-# 桌面回归：编译真实的 json_util.c / modbus_rtu.c（不跑固件），执行纯协议断言。
+# 桌面回归：编译真实的 json_util.c / modbus_rtu.c / cloud_payload.c（不跑固件），执行纯协议断言。
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $proj = Split-Path -Parent (Split-Path -Parent $here)
@@ -12,15 +12,17 @@ $bin = Join-Path $work 'bin'
 New-Item -ItemType Directory -Force -Path $obj, $bin | Out-Null
 $stubs = Join-Path $here 'stubs'
 $jsonDir = Join-Path $proj 'Application\Middle\Json'
+$cloudDir = Join-Path $proj 'Application\Middle\CloudPayload'
+$userDir = Join-Path $proj 'User'
 $modbusDir = Join-Path $proj 'Application\Middle\Modbus'
 $uartDir = Join-Path $proj 'Application\BSP\UART'
 $cjsonDir = Join-Path $proj 'ThirdParty\cJSON'
-$inc = @("-I$stubs", "-I$jsonDir", "-I$modbusDir", "-I$uartDir", "-I$cjsonDir")
+$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$cjsonDir")
 $cflags = @('-std=c11','-O1','-g','-Wall')
 
-function Compile-One([string]$src, [string]$name) {
+function Compile-One([string]$src, [string]$name, [string[]]$extra = @()) {
     $o = Join-Path $obj $name
-    & $gcc @cflags @inc '-c' $src '-o' $o
+    & $gcc @cflags @inc @extra '-c' $src '-o' $o
     if ($LASTEXITCODE -ne 0) { throw "compile failed: $src" }
     return $o
 }
@@ -29,13 +31,17 @@ $stub = Compile-One (Join-Path $here 'stubs\host_stubs.c') 'host_stubs.o'
 $json = Compile-One (Join-Path $proj 'Application\Middle\Json\json_util.c') 'json_util.o'
 $modbus = Compile-One (Join-Path $proj 'Application\Middle\Modbus\modbus_rtu.c') 'modbus_rtu.o'
 $cjson = Compile-One (Join-Path $proj 'ThirdParty\cJSON\cJSON.c') 'cJSON.o'
+$cloud = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload.o'
+$cloud1 = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload_m1.o' @('-DCLOUD_PAYLOAD_MODE=1')
 
 $allPass = $true
 foreach ($suite in @(
-    @{ Name='test_json';   Src='tests\test_json.c';   Objs=@($json,$cjson,$stub) },
-    @{ Name='test_modbus'; Src='tests\test_modbus.c'; Objs=@($modbus,$stub) }
+    @{ Name='test_json';   Src='tests\test_json.c';   Objs=@($json,$cjson,$stub);              Defines=@() },
+    @{ Name='test_modbus'; Src='tests\test_modbus.c'; Objs=@($modbus,$stub);                    Defines=@() },
+    @{ Name='test_cloud_payload_mode0'; Src='tests\test_cloud_payload.c'; Objs=@($cloud,$json,$cjson,$stub);  Defines=@() },
+    @{ Name='test_cloud_payload_mode1'; Src='tests\test_cloud_payload.c'; Objs=@($cloud1,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=1') }
 )) {
-    $o = Compile-One (Join-Path $here $suite.Src) ($suite.Name + '.o')
+    $o = Compile-One (Join-Path $here $suite.Src) ($suite.Name + '.o') $suite.Defines
     $exe = Join-Path $bin ($suite.Name + '.exe')
     & $gcc @($o) @($suite.Objs) '-o' $exe '-lm'
     if ($LASTEXITCODE -ne 0) { throw "link failed: $($suite.Name)" }
