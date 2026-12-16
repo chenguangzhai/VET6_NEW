@@ -215,12 +215,16 @@ LCD_ShowString(0, 40, "初始化中", LCD_WHITE, LCD_BLACK, LCD_16X32, LCD_modeo
 
 已用本机 Keil 5.24 + ARMCC 5.06u5 做过固件编译/链接：
 
-- 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91760 / 6676 / 472 / 30464 字节；
+> 本分支是 `feat/wifi-test-bridge`（测试分支）：默认 `TEST_WIFI_BRIDGE=1`、默认角色 `GATEWAY`，所以直接 Rebuild
+> 得到的是 **GATEWAY 测试桥固件**（Code/RO/RW/ZI = 90896 / 6760 / 472 / 30464）。下面带 `TEST_WIFI_BRIDGE=0`
+> 的正式构建（91760 等）来自 `main`，正式发布/比赛请切回 `main`（`main` 不含测试桥）。
+
+- 正式默认 `GATEWAY + LoRa`（`TEST_WIFI_BRIDGE=0`）：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91760 / 6676 / 472 / 30464 字节；
 - `NODE1 / NODE2 / GATEWAY` × `LoRa / ZigBee` 六种组合（临时工程显式传全三个角色宏），
   全部 **0 Error / 0 Warning**；不引用文字接口时：NODE1 86360/6748/464/30112、NODE2 85716/6752/464/29432、
   GATEWAY 91760/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
   2026-12-15 晚依次修了：NODE2 的 ZigBee 接收回调（`node2_zigbee_rx`，NODE2 +184 B）；RadioLink 开机补切/默认 WiFi
-  初始化（六组各 +36 B）；2026-12-16 的 WiFi 上下行测试桥（`TEST_WIFI_BRIDGE` 默认 0，只让 GATEWAY 多 20 B，NODE1/NODE2 不变）。
+  初始化（六组各 +36 B）；2026-12-16 的 WiFi 上下行测试桥（在 `feat/wifi-test-bridge` 分支，仅测试用；正式构建 0 时只让 GATEWAY 多 20 B，NODE1/NODE2 不变）。
   此外 `TEST_WIFI_BRIDGE=1` 的三个测试构建也全部 0 Error / 0 Warning：NODE1 85460/6832/464/30112、
   NODE2 84824/6836/464/29432、GATEWAY 90896/6760/472/30464（跳过 LCD 等外设初始化，只用于 ZET6 测试桥）；
 - 临时把全部文字接口和字库都引用上（最坏情况，该次实测在补 ZigBee 回调/RadioLink 修复之前）六组仍全部 **0 Error / 0 Warning**；
@@ -247,13 +251,16 @@ pwsh -File tools\host_test\build_and_run.ps1
 
 ## 9. ZET6 + WiFi 上下行测试桥（没有 VET6 实物时）
 
-`TEST_WIFI_BRIDGE`（`User/CompetitionConfig.h`，默认 **0**）是测试专用开关：用一块 ZET6 板 + 一个
-ESP-12F + PC，把 `比赛工程` 的上行/下行逻辑经 WiFi 走一遍。**正常比赛固件保持 0，不受影响。**
+`TEST_WIFI_BRIDGE`（`User/CompetitionConfig.h`）是测试专用开关：用一块 ZET6 板 + 一个
+ESP-12F + PC，把 `比赛工程` 的上行/下行逻辑经 WiFi 走一遍。**`main` 分支没有测试桥；本分支
+`feat/wifi-test-bridge` 默认 `1`（测试态）**，直接编译就是测试桥固件（默认 GATEWAY）。
 
-- 打开方式：把 `TEST_WIFI_BRIDGE` 改 1（或在 Keil Define 里加 `TEST_WIFI_BRIDGE=1`），角色仍用
-  `APP_ROLE_NODE1/NODE2/GATEWAY` 三选一；`Test bridge` 下 `radiolink.h` 的槽位自动变成
+- 本分支已默认开启（`TEST_WIFI_BRIDGE=1`）；只要角色仍用 `APP_ROLE_NODE1/NODE2/GATEWAY` 三选一
+  （默认 GATEWAY，换测 NODE1/NODE2 时改角色宏，或直接烧 `build/release/VET6_StdPeriph_TEST_WIFI_*.hex`）；
+  `TEST_WIFI_BRIDGE=1` 下 `radiolink.h` 的槽位自动变成
   WiFi / NONE / NONE（不要求 LoRa/ZigBee/4G），`main.c` 只初始化 PWM + ADC + 无线槽 + 角色 + CLI
   （跳过 W25Q16/I2C/RTC/LCD/触摸/CAN/蜂鸣器/RC522，避免在 ZET6 错脚上误动作）。
+  若临时要在本分支编正式固件：把 `TEST_WIFI_BRIDGE` 改 0 或 Keil Define 传 `TEST_WIFI_BRIDGE=0`。
 - WiFi 默认按 AP 测试配置：热点 `VET6_WIFI_TEST`，密码 `12345678`，TCP 端口 `8080`；PC 先连这个热点，
   再跑 PC 脚本（默认连 `192.168.4.1:8080`；不同模块固件/改了 AP 配置则用 `--host/--port` 改）。
   PC 脚本只用 Python 标准库，不参与固件编译：
@@ -275,5 +282,5 @@ ESP-12F + PC，把 `比赛工程` 的上行/下行逻辑经 WiFi 走一遍。**�
   `PB0=0` 选 WiFi、`PE7` 复位；ESP-12F 要是 AT 固件。串口先看到 `[WIFI] init mode=AP`；PC 连上热点后
   `link` 的 `usart2` 应为 `wifi state=ready ready=yes`。没看到的话先查接线/供电/AT 固件，不要先怀疑业务。
 - 限制：测试桥只验证角色协议/状态机 + WiFi 驱动，不等于 LoRa/ZigBee/4G 射频和比赛平台已验收；
-  测试完把 `TEST_WIFI_BRIDGE` 改回 0 重编正式六组。详细设计、待确认项和风险见
+  测试完切回 `main` 分支即正式版（或把 `TEST_WIFI_BRIDGE` 改 0 重编正式六组）。详细设计、待确认项和风险见
   `学习笔记/00-收件箱/备赛/WiFi上下行测试桥方案-2026-12-15.md`。
