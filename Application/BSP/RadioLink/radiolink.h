@@ -58,17 +58,27 @@ typedef enum
  * 填成别的槽位的模块会被忽略（开机打印一行、link 状态里标 cfg broken），退回硬件默认。
  */
 #ifndef RL_CFG_WIFI_BLE_SLOT
-#define RL_CFG_WIFI_BLE_SLOT        RL_MOD_NONE     /* USART2：默认空着 */
+#  if TEST_WIFI_BRIDGE
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_WIFI     /* USART2：测试桥启用 WiFi */
+#  else
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_NONE     /* USART2：默认空着 */
+#  endif
 #endif
 #ifndef RL_CFG_LORA_ZIGBEE_SLOT
-#  if LINK_USE_ZIGBEE
+#  if TEST_WIFI_BRIDGE
+#    define RL_CFG_LORA_ZIGBEE_SLOT RL_MOD_NONE     /* 测试桥不要求接 LoRa/ZigBee */
+#  elif LINK_USE_ZIGBEE
 #    define RL_CFG_LORA_ZIGBEE_SLOT RL_MOD_ZIGBEE   /* USART3：ZigBee（由 LINK_USE_ZIGBEE 决定） */
 #  else
 #    define RL_CFG_LORA_ZIGBEE_SLOT RL_MOD_LORA     /* USART3：LoRa（由 LINK_USE_ZIGBEE 决定） */
 #  endif
 #endif
 #ifndef RL_CFG_4G_NB_SLOT
-#define RL_CFG_4G_NB_SLOT           RL_MOD_4G       /* UART4 ：默认 4G */
+#  if TEST_WIFI_BRIDGE
+#    define RL_CFG_4G_NB_SLOT       RL_MOD_NONE     /* 测试桥不要求接 4G/NB */
+#  else
+#    define RL_CFG_4G_NB_SLOT       RL_MOD_4G       /* UART4 ：默认 4G */
+#  endif
 #endif
 
 /* 复位脉冲宽度（ms），照官方例程填；某模块上电起不来先加大它 */

@@ -81,7 +81,6 @@ const char *Role_Name(void)
   */
 static bool role_uplink(const char *json)
 {
-    rl_mod_t m;
     uint16_t n;
 
     if (json == NULL)
@@ -93,6 +92,23 @@ static bool role_uplink(const char *json)
     {
         return false;
     }
+
+#if TEST_WIFI_BRIDGE
+    /* 测试桥：PC 当对端，所有角色上行都走 WiFi（不要求 LoRa/ZigBee/4G 模块）。 */
+    if (!RadioLink_Ready(RL_MOD_WIFI))
+    {
+        printf("[TX] wifi not ready, drop %s\r\n", json);
+        return false;
+    }
+    if (RadioLink_Send(RL_MOD_WIFI, (const uint8_t *)json, n))
+    {
+        printf("[TX] wifi %s\r\n", json);
+        return true;
+    }
+    printf("[TX] wifi busy, drop %s\r\n", json);
+    return false;
+#else
+    rl_mod_t m;
 
     m = RadioLink_Owner(RL_SLOT_LORA_ZIGBEE);
     if (m == RL_MOD_NONE)
@@ -119,6 +135,7 @@ static bool role_uplink(const char *json)
     }
     printf("[TX] %s not ready, drop %s\r\n", RadioLink_ModName(m), json);
     return false;
+#endif
 }
 
 /* ==================== 采集节点 NODE1 ==================== */
@@ -482,6 +499,10 @@ void Role_Init(void)
     LoRa_SetRxHandler(Role_OnLoRaRx);
     /* ZigBee 模式下网关转发的电机命令也走同一套解析（2026-12-15 补缺）。 */
     RadioLink_SetRxHandler(RL_MOD_ZIGBEE, node2_zigbee_rx);
+#if TEST_WIFI_BRIDGE
+    /* 测试桥：WiFi 收到的 (uint8_t*,len) 也复用同一个适配函数 → Role_OnLoRaRx */
+    RadioLink_SetRxHandler(RL_MOD_WIFI, node2_zigbee_rx);
+#endif
 
     printf("[ROLE] NODE2 report=%ums\r\n", (unsigned)ROLE_MOTOR_REPORT_MS);
 }
@@ -621,6 +642,35 @@ static void gw_store(const char *json)
 }
 
 /**
+  * 函    数：判断网关当前是否有可用的上云出口（正常=4G；测试桥=WiFi）
+  * 参    数：无
+  * 返 回 值：true = 可以发布；false = 未就绪/不可用
+  */
+static bool role_cloud_ready(void)
+{
+#if TEST_WIFI_BRIDGE
+    return RadioLink_Ready(RL_MOD_WIFI);
+#else
+    return RadioLink_Active(RL_MOD_4G) && Cell_Ready();
+#endif
+}
+
+/**
+  * 函    数：网关“上云”发送出口（正常=EC600M MQTT；测试桥=WiFi 发给 PC）
+  * 参    数：payload 要发送的 JSON 字符串（NUL 结尾）
+  * 返 回 值：true = 已交给驱动/入队；false = 失败或队列满
+  * 注    意：TEST_WIFI_BRIDGE=0 时与原逻辑一致（Cell_Publish）。
+  */
+static bool role_cloud_send(const char *payload)
+{
+#if TEST_WIFI_BRIDGE
+    return RadioLink_Send(RL_MOD_WIFI, (const uint8_t *)payload, (uint16_t)strlen(payload));
+#else
+    return Cell_Publish(payload);
+#endif
+}
+
+/**
   * 函    数：把网关缓存的节点 JSON 组装为平台属性数组并经 4G/MQTT 上报
   * 参    数：无
   * 返 回 值：无
@@ -655,14 +705,18 @@ static void gw_publish(void)
         return;
     }
 
-    if (!RadioLink_Active(RL_MOD_4G) || !Cell_Ready())
+    if (!role_cloud_ready())
     {
+#if TEST_WIFI_BRIDGE
+        printf("[ROLE] GATEWAY wifi not ready, hold %u item(s)\r\n", (unsigned)n);
+#else
         printf("[ROLE] GATEWAY cell %s, hold %u item(s)\r\n",
                Cell_StateStr(), (unsigned)n);
+#endif
         return;
     }
 
-    if (Cell_Publish(arr))
+    if (role_cloud_send(arr))
     {
         s_gw_pub_ok++;
         printf("[ROLE] GATEWAY tx %s\r\n", arr);
@@ -684,13 +738,13 @@ static void gw_report_state(const char *id, unsigned value)
 {
     char buf[JSON_BUF_SMALL];
 
-    if (!RadioLink_Active(RL_MOD_4G) || !Cell_Ready())
+    if (!role_cloud_ready())
     {
         return;
     }
     (void)snprintf(buf, sizeof(buf), "[{\"id\":\"%s\",\"value\":\"%u\"}]",
                    id, value);
-    if (Cell_Publish(buf))
+    if (role_cloud_send(buf))
     {
         printf("[ROLE] GATEWAY state %s\r\n", buf);
     }
@@ -713,7 +767,7 @@ void Role_OnLoRaRx(const char *json, uint16_t len)
 
     /* 官方是"收到一帧就发一帧"，不是攒 5s 批量：平台侧节点数据刷新才跟得上。
        5s 定时器保留作兜底（4G 未就绪时先缓存，连上后补发）。 */
-    if (Cell_Ready())
+    if (role_cloud_ready())
     {
         gw_publish();
     }
@@ -860,7 +914,26 @@ static void Role_OnLinkDownlink(const uint8_t *data, uint16_t len)
         printf("[ROLE] GATEWAY downlink drop %u bytes\r\n", (unsigned)len);
         return;
     }
+#if TEST_WIFI_BRIDGE
+    /* 测试桥：PC 同时模拟“平台”和“节点”，同一条 WiFi 流按报文形状分流：
+       - 官方数组格式 [{"id":"...","value":"..."}] → 平台下行，交给 Role_ApplyDownlink；
+       - 其他没有 "cmd" 的 JSON 对象 → 模拟节点上报，走 Role_OnLoRaRx（store + 经 WiFi publish）；
+       - 网关自己转发的 {"cmd":"motor",...} 不在这个入口处理。 */
+    if (buf[0] == '[')
+    {
+        Role_ApplyDownlink(buf);
+    }
+    else if (strstr(buf, "\"cmd\"") == NULL)
+    {
+        Role_OnLoRaRx(buf, len);
+    }
+    else
+    {
+        printf("[ROLE] GATEWAY wifi test rx unknown: %s\r\n", buf);
+    }
+#else
     Role_ApplyDownlink(buf);
+#endif
 }
 
 /**
@@ -880,7 +953,7 @@ static void Role_OnZigbeeRx(const uint8_t *data, uint16_t len)
     }
     printf("[ROLE] ZIGBEE rx %s\r\n", buf);
     gw_store(buf);
-    if (Cell_Ready())
+    if (role_cloud_ready())
     {
         gw_publish();
     }
@@ -922,8 +995,10 @@ void Role_Init(void)
     Modbus_Init();
     Sensor_Init();
 
+#if !TEST_WIFI_BRIDGE
     Cell_Init();                    /* 4G/MQTT（EC600M） */
     Cell_SetDownlink(Role_OnMqttDownlink);
+#endif
 
     /* 新三路（WiFi/BLE/NB）与 ZigBee 的接收回调必须在这里挂上：
        驱动只用 s_rx_cb 往外递数据，不挂就是"收得到、全丢"。 */

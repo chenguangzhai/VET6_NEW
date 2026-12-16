@@ -97,4 +97,28 @@
 #define SENSOR_POLL_MS          1000U
 #define RELAY_POLL_MS           1000U
 
+/* ==================== 九、WiFi 上下行测试桥（ZET6 + ESP-12F 测试用） ==================== */
+/* 0 = 正常比赛固件（默认）；1 = 测试桥：只走 WiFi，PC 当平台/节点对端，不要求 LoRa/4G。
+   测试完成必须改回 0。 */
+#ifndef TEST_WIFI_BRIDGE
+#define TEST_WIFI_BRIDGE        0
+#endif
+
+#if TEST_WIFI_BRIDGE
+/* 测试桥默认用 AP 模式：板子开热点 VET6_WIFI_TEST / 12345678，PC 连热点后访问 192.168.4.1:8080。
+   要改热点名/密码/端口直接改下面几行；这些只在 TEST_WIFI_BRIDGE=1 时覆盖上面的现场配置。 */
+#undef ESP12_MODE_AP
+#undef ESP12_AP_SSID
+#undef ESP12_AP_PWD
+#undef ESP12_AP_CHANNEL
+#undef ESP12_AP_ENC
+#undef ESP12_TCP_PORT
+#define ESP12_MODE_AP           1
+#define ESP12_AP_SSID           "VET6_WIFI_TEST"
+#define ESP12_AP_PWD            "12345678"
+#define ESP12_AP_CHANNEL        1U
+#define ESP12_AP_ENC            3U
+#define ESP12_TCP_PORT          8080U
+#endif
+
 #endif /* __COMPETITION_CONFIG_H */

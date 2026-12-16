@@ -215,18 +215,17 @@ LCD_ShowString(0, 40, "初始化中", LCD_WHITE, LCD_BLACK, LCD_16X32, LCD_modeo
 
 已用本机 Keil 5.24 + ARMCC 5.06u5 做过固件编译/链接：
 
-- 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91740 / 6676 / 472 / 30464 字节；
+- 当前默认 `GATEWAY + LoRa`：**0 Error / 0 Warning**，Code/RO/RW/ZI = 91760 / 6676 / 472 / 30464 字节；
 - `NODE1 / NODE2 / GATEWAY` × `LoRa / ZigBee` 六种组合（临时工程显式传全三个角色宏），
   全部 **0 Error / 0 Warning**；不引用文字接口时：NODE1 86360/6748/464/30112、NODE2 85716/6752/464/29432、
-  GATEWAY 91740/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
-  2026-12-15 晚补了 NODE2 的 ZigBee 接收回调（`node2_zigbee_rx` + `RadioLink_SetRxHandler(RL_MOD_ZIGBEE, ...)`），
-  ZigBee 模式下网关转发的 `{"cmd":"motor","value":"x"}` 会进入 NODE2 的电机命令解析；NODE2 Code 从 85496 → 85680（+184 B），
-  其余五组尺寸不变；随后又修了 RadioLink 开机初始化（配置的非默认模块在补切前 owner 保持 NONE，让 `RadioLink_Select()` 真正
-  选通/复位/初始化；WiFi 作为硬件默认槽位时在 `RadioLink_Init()` 直接 `Esp12_Init`），六组各 +36 B
-  （NODE1 86324→86360、NODE2 85680→85716、GATEWAY 91704→91740）；
+  GATEWAY 91760/6676/472/30464（LoRa 与 ZigBee 同尺寸）。
+  2026-12-15 晚依次修了：NODE2 的 ZigBee 接收回调（`node2_zigbee_rx`，NODE2 +184 B）；RadioLink 开机补切/默认 WiFi
+  初始化（六组各 +36 B）；2026-12-16 的 WiFi 上下行测试桥（`TEST_WIFI_BRIDGE` 默认 0，只让 GATEWAY 多 20 B，NODE1/NODE2 不变）。
+  此外 `TEST_WIFI_BRIDGE=1` 的三个测试构建也全部 0 Error / 0 Warning：NODE1 85460/6832/464/30112、
+  NODE2 84824/6836/464/29432、GATEWAY 90896/6760/472/30464（跳过 LCD 等外设初始化，只用于 ZET6 测试桥）；
 - 临时把全部文字接口和字库都引用上（最坏情况，该次实测在补 ZigBee 回调/RadioLink 修复之前）六组仍全部 **0 Error / 0 Warning**；
   当时最大角色 GATEWAY：Code/RO/RW/ZI = 93772 / 25616 / 472 / 30464 字节
-  （ROM 119860 B ≈ 117.1 KB，RAM 30936 B ≈ 30.2 KB，512 KB / 64 KB 内）；后续两次小修复只增加了约 220 B 代码；
+  （ROM 119860 B ≈ 117.1 KB，RAM 30936 B ≈ 30.2 KB，512 KB / 64 KB 内）；后续修复/测试桥只增加了 36~256 B 代码；
 - 文字接口另用临时宿主仿真（GPIO 桩解码软件 SPI，还原 240×320 帧缓冲）逐像素验证：
   ASCII 四档字号、中文查表/缺省图、裁剪、叠加模式、整数/两位小数、`LCD_Printf` 多参数与
   255 字节截断，58/58 通过（该仿真脚本未放进本仓库）；
@@ -245,3 +244,36 @@ pwsh -File tools\host_test\build_and_run.ps1
 固件版本、RS485 地址和 LoRa 网络参数。LCD 文字还要上板确认：不花屏、字号/颜色/背景/
 透明叠加正确、中文 先密化中景园电子 与缺省问号框正常、局部刷新不触发看门狗复位。
 命令台可在 USART1 115200 输入 `help` 查看全部命令。
+
+## 9. ZET6 + WiFi 上下行测试桥（没有 VET6 实物时）
+
+`TEST_WIFI_BRIDGE`（`User/CompetitionConfig.h`，默认 **0**）是测试专用开关：用一块 ZET6 板 + 一个
+ESP-12F + PC，把 `比赛工程` 的上行/下行逻辑经 WiFi 走一遍。**正常比赛固件保持 0，不受影响。**
+
+- 打开方式：把 `TEST_WIFI_BRIDGE` 改 1（或在 Keil Define 里加 `TEST_WIFI_BRIDGE=1`），角色仍用
+  `APP_ROLE_NODE1/NODE2/GATEWAY` 三选一；`Test bridge` 下 `radiolink.h` 的槽位自动变成
+  WiFi / NONE / NONE（不要求 LoRa/ZigBee/4G），`main.c` 只初始化 PWM + ADC + 无线槽 + 角色 + CLI
+  （跳过 W25Q16/I2C/RTC/LCD/触摸/CAN/蜂鸣器/RC522，避免在 ZET6 错脚上误动作）。
+- WiFi 默认按 AP 测试配置：热点 `VET6_WIFI_TEST`，密码 `12345678`，TCP 端口 `8080`；PC 先连这个热点，
+  再跑 PC 脚本（默认连 `192.168.4.1:8080`；不同模块固件/改了 AP 配置则用 `--host/--port` 改）。
+  PC 脚本只用 Python 标准库，不参与固件编译：
+
+  ```powershell
+  python tools\wifi_bridge\wifi_test.py --role gateway
+  python tools\wifi_bridge\wifi_test.py --role node1
+  python tools\wifi_bridge\wifi_test.py --role node2
+  ```
+
+- 测的路径：
+  - **node1**：板每 5 s 发 `{"Temp","Hum","ILL","SMOKE"}`，脚本收到一帧即 PASS（无温湿度传感器时 Temp/Hum 为 `--`）；
+  - **node2**：先收 `{"motor":"..."}` 状态；脚本发 `{"cmd":"motor","value":"2"}`，`ServoMotor_Stop()` 置 FAULT=2，
+    随后应收到 `{"motor":"2"}`（串口同时打印 `[ROLE] NODE2 rx motor value=2`）；
+  - **gateway**：脚本模拟 NODE1/NODE2 发节点 JSON → 网关回 `[{"id":"Temp","value":"25.2"},...]` 属性数组；
+    发平台下行 `[{"id":"led","value":"50"}]` → 状态回 `[{"id":"led","value":"50"}]`；发
+    `[{"id":"motor","value":"0"}]` → 收到网关转发的 `{"cmd":"motor","value":"0"}`。
+- 上板前先确认 ZET6 板接线：调试 USART1（PA9/PA10，115200）、ESP-12F 的 USART2（PA2/PA3，115200）、
+  `PB0=0` 选 WiFi、`PE7` 复位；ESP-12F 要是 AT 固件。串口先看到 `[WIFI] init mode=AP`；PC 连上热点后
+  `link` 的 `usart2` 应为 `wifi state=ready ready=yes`。没看到的话先查接线/供电/AT 固件，不要先怀疑业务。
+- 限制：测试桥只验证角色协议/状态机 + WiFi 驱动，不等于 LoRa/ZigBee/4G 射频和比赛平台已验收；
+  测试完把 `TEST_WIFI_BRIDGE` 改回 0 重编正式六组。详细设计、待确认项和风险见
+  `学习笔记/00-收件箱/备赛/WiFi上下行测试桥方案-2026-12-15.md`。

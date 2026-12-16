@@ -84,6 +84,12 @@ int main(void)
   /* 先初始化 PWM 调光为 0%（PA0 输出低电平，上电不闪灯）。 */
   PwmLight_Init();
 
+#if TEST_WIFI_BRIDGE
+  /* WiFi 上下行测试桥构建：ZET6 测试板可能没有 VET6 的板载外设/接线，
+     只保留角色业务真正要用的 PWM + ADC + 无线槽 + 角色 + CLI，跳过下面这些模块，
+     避免在错脚上误动作或被不存在模块的初始化拖慢（正式构建 TEST_WIFI_BRIDGE=0 不受影响）。 */
+  printf("[TEST] WiFi bridge minimal init: skip FLASH/I2C/RTC/LCD/TOUCH/CAN/BUZZER/RC522\r\n");
+#else
   /* 初始化 PB12~PB15 上的 W25Q16 并读取 JEDEC ID，确认焊片能通信。 */
   if (W25Q16_Init() == 0)
   {
@@ -153,6 +159,7 @@ int main(void)
 
   /* 初始化 PE2~PE6 软件 SPI 上的 MFRC522；初始化失败时读卡时再报错。 */
   (void)RC522_Init();
+#endif
 
   /* ==================== 三、公共 ADC 采集启动 ==================== */
   /* 配置 PC0/PC1/PC2 为模拟输入，启动 ADC1 三通道连续扫描 + DMA1_Channel1。
