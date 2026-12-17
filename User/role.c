@@ -972,17 +972,21 @@ static void gw_store(const char *json)
   * 函    数：网关当前是否有可用的上云出口（4G / WiFi / NB，编译期选）
   * 参    数：无
   * 返 回 值：true = 可以发布
-  * 注    意：优先级 CLOUD_VIA_WIFI=1 → WiFi；否则 LINK_USE_NB=1 → NB-IoT；否则 → 4G EC600M。
+  * 注    意：有效 WiFi = CLOUD_VIA_WIFI=1 且 BOARD_HAS_WIFI=1。优先级 WiFi → NB(若 LINK_USE_NB=1) → 4G(若 BOARD_HAS_4G=1)。
+  *           BOARD_HAS_WIFI=0 / BOARD_HAS_4G=0 是屏蔽开关：被屏蔽的云出口不初始化、不参与判断
+  *           （屏蔽 4G 且没选 NB → 这里返回 false，网关只缓存不上云）。
   *           NB 是备用云出口：驱动状态机仍由 RadioLink_Task 推进，这里只查它是否 ready。
   */
 static bool role_cloud_ready(void)
 {
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
     return RadioLink_Ready(RL_MOD_WIFI) && MqttTcp_Ready();
 #elif LINK_USE_NB
     return RadioLink_Ready(RL_MOD_NB);
-#else
+#elif BOARD_HAS_4G
     return RadioLink_Active(RL_MOD_4G) && Cell_Ready();
+#else
+    return false;                   /* WiFi/4G 都被屏蔽且未选 NB：没有云出口 */
 #endif
 }
 
@@ -994,12 +998,15 @@ static bool role_cloud_ready(void)
   */
 static bool role_cloud_send(const char *payload)
 {
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
     return MqttTcp_Publish(payload);
 #elif LINK_USE_NB
     return RadioLink_Send(RL_MOD_NB, (const uint8_t *)payload, (uint16_t)strlen(payload));
-#else
+#elif BOARD_HAS_4G
     return Cell_Publish(payload);
+#else
+    (void)payload;
+    return false;                   /* 没有云出口（WiFi/4G 屏蔽且未选 NB） */
 #endif
 }
 
@@ -1040,15 +1047,18 @@ static void gw_publish(void)
 
     if (!role_cloud_ready())
     {
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
         printf("[ROLE] GATEWAY wifi %s, hold %u item(s)\r\n",
                MqttTcp_StateStr(), (unsigned)n);
 #elif LINK_USE_NB
         printf("[ROLE] GATEWAY nb %s, hold %u item(s)\r\n",
                Nb_StateStr(), (unsigned)n);
-#else
+#elif BOARD_HAS_4G
         printf("[ROLE] GATEWAY cell %s, hold %u item(s)\r\n",
                Cell_StateStr(), (unsigned)n);
+#else
+        printf("[ROLE] GATEWAY no cloud path (WiFi/4G masked, NB off), hold %u item(s)\r\n",
+               (unsigned)n);
 #endif
         return;
     }
@@ -1287,7 +1297,7 @@ void Role_OnMqttDownlink(const char *json)
     Role_ApplyDownlink(json);
 }
 
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
 /**
   * 函    数：WiFi 上云的 MQTT 下行回调（payload 已是完整一帧，补 NUL 后交执行层）
   * 参    数：data 下行 payload；len 字节数
@@ -1336,7 +1346,7 @@ void Role_Init(void)
     Modbus_Init();
     Sensor_Init();
 
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
     /* WiFi 上云：ESP-12F 透传承载 MQTT（mqtt_tcp.c），与 4G 同一份官方数组格式/主题 */
     MqttTcp_Init();
     MqttTcp_SetRxHandler(role_wifi_downlink);
@@ -1344,14 +1354,16 @@ void Role_Init(void)
     /* NB-IoT 上云（备用）：LINK_USE_NB=1 时 UART4 的 owner=NB，Nb_Init/Nb_Task 由 RadioLink 负责；
        这里不能调 Cell_Init，否则 4G 状态机会和 NB 抢同一个 UART4。
        下行回调见下面统一的 RadioLink_SetRxHandler(RL_MOD_NB, Role_OnLinkDownlink)。 */
-#else
+#elif BOARD_HAS_4G
     Cell_Init();                    /* 4G/MQTT（EC600M） */
     Cell_SetDownlink(Role_OnMqttDownlink);
+#else
+    /* 4G 被 BOARD_HAS_4G=0 屏蔽（且没选 WiFi/NB）：不初始化任何云驱动，网关只做本地/缓存。 */
 #endif
 
     /* 新三路（WiFi/BLE/NB）与 ZigBee 的接收回调必须在这里挂上：
        驱动只用 s_rx_cb 往外递数据，不挂就是"收得到、全丢"。 */
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
     RadioLink_SetRxHandler(RL_MOD_WIFI, MqttTcp_OnRx);   /* 二进制 MQTT 帧 → MqttTcp 拆包 */
 #else
     RadioLink_SetRxHandler(RL_MOD_WIFI, Role_OnLinkDownlink);
@@ -1385,16 +1397,16 @@ void Role_Task(void)
     {
         LoRa_Task();
     }
-#if CLOUD_VIA_WIFI
+#if CLOUD_VIA_WIFI && BOARD_HAS_WIFI
     MqttTcp_Task();                 /* MQTT 握手/保活/重连（底层 WiFi 状态机由 RadioLink_Task 推） */
-#elif !LINK_USE_NB
+#elif !LINK_USE_NB && BOARD_HAS_4G
     if (RadioLink_Active(RL_MOD_4G))
     {
         Cell_Task();
     }
 #else
     /* NB 上云（备用）：Nb_Init/Nb_Task 由 RadioLink_Task 推进（main 主循环里紧跟 Role_Task 调用）；
-       这里不调 Cell_Task，避免 4G 状态机去碰被 NB 占用的 UART4。 */
+       4G 被 BOARD_HAS_4G=0 屏蔽时同样不调 Cell_Task（此时 UART4 槽可能空着或给 NB）。 */
 #endif
 
     if (Timer_Expired(&s_gw_pub_ms, ROLE_GATEWAY_PUB_MS))

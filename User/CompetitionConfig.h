@@ -32,8 +32,10 @@
    三条链路共用同一份 payload（格式见 CLOUD_PAYLOAD_MODE）、同一 broker/topic。
 
    1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）——最高优先级
+       （但 BOARD_HAS_WIFI=0 屏蔽后本项不生效，自动落到 NB / 4G）
    0 = 若 LINK_USE_NB=1 → NB-IoT BC260Y（UART4，备用云出口，见下面 LINK_USE_NB）
-       否则 → 4G EC600M（UART4，正式比赛默认）
+       否则 BOARD_HAS_4G=1 → 4G EC600M（UART4，正式比赛默认）
+       否则 → 无云出口（WiFi/4G 都被屏蔽且没选 NB；只缓存/本地）
 
    改完必须重新编译烧录；节点/网关的 LoRa/ZigBee 链路与此无关。 */
 #ifndef CLOUD_VIA_WIFI
@@ -64,7 +66,11 @@
    能自动探测的（开关=1 时）：W25Q16 读 JEDEC、RX8010 读 I2C、RC522 读版本、EC600M 的 AT 应答
      → 初始化失败就自动当“没接”处理（RC522 不跑 Task；4G 连续 AT 无响应进 ABSENT 停止重试）。
    只能靠开关的：LCD、触摸、蜂鸣器、CAN（初始化只是配 MCU 自己的 GPIO/外设，回读不到在不在）。
-   I2C2 上只有 RX8010，所以 I2C2 初始化/扫描跟 BOARD_HAS_RTC 一起走。 */
+   I2C2 上只有 RX8010，所以 I2C2 初始化/扫描跟 BOARD_HAS_RTC 一起走。
+   2026-12-17：WiFi / 4G 两个无线模块也纳入开关——BOARD_HAS_WIFI / BOARD_HAS_4G = 0 即“屏蔽”：
+   不初始化对应驱动、不跑它的 Task、RadioLink 对应槽位也不再选它（用于没接/不想用/只想用备用链路）。
+   ⚠ 屏蔽优先于云出口选择：BOARD_HAS_WIFI=0 时即使 CLOUD_VIA_WIFI=1 也不走 WiFi，实际按
+   LINK_USE_NB=1→NB，否则 BOARD_HAS_4G=1→4G；都没有则无云出口。 */
 #ifndef BOARD_HAS_FLASH
 #define BOARD_HAS_FLASH         1
 #endif
@@ -85,6 +91,12 @@
 #endif
 #ifndef BOARD_HAS_RC522
 #define BOARD_HAS_RC522         1
+#endif
+#ifndef BOARD_HAS_WIFI
+#define BOARD_HAS_WIFI          1
+#endif
+#ifndef BOARD_HAS_4G
+#define BOARD_HAS_4G            1
 #endif
 
 /* ==================== 二、无线槽位选择（编译期固定） ==================== */
@@ -123,8 +135,8 @@
 #define LINK_USE_NB             0
 #endif
 
-/* 互斥检查：蓝牙/WiFi 都占 USART2，不能同时开 */
-#if LINK_USE_BLE && CLOUD_VIA_WIFI
+/* 互斥检查：蓝牙/WiFi 都占 USART2，不能同时开（WiFi 被 BOARD_HAS_WIFI=0 屏蔽时不算冲突） */
+#if LINK_USE_BLE && CLOUD_VIA_WIFI && BOARD_HAS_WIFI
 #error "LINK_USE_BLE=1 与 CLOUD_VIA_WIFI=1 冲突：蓝牙与 WiFi 共用 USART2，只能二选一"
 #endif
 

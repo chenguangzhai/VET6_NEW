@@ -95,7 +95,7 @@
       <button type="button" id="btnSave" class="primary" disabled>💾 保存到 CompetitionConfig.h</button>
       <span id="saveHint" class="muted"></span>
       <button type="button" id="btnReset" class="ghost">表单恢复默认值</button>
-      <label class="muted" style="margin-left:auto"><input type="checkbox" id="showPwd"> 显示口令/密码</label>
+      <label class="muted" style="margin-left:auto"><input type="checkbox" id="showPwd" checked> 显示口令/密码（默认显示；取消勾选可遮挡）</label>
     </div>
     <div class="row" style="margin-top:2px">
       <span id="dirStatus" class="muted">未连接 —— 点左边选 <code>比赛工程</code> 文件夹（含 User\ 和 Config\；授权一次，之后“保存”直接写头文件）</span>
@@ -114,9 +114,9 @@
       <summary>使用步骤 / 注意（点开）</summary>
       <ol style="margin:6px 0 0;padding-left:20px">
         <li><b>正常用法</b>：双击 <code>打开配置网页.bat</code> → 黑窗口（本地小服务）+ 浏览器自动打开 → 页面自动读入
-          <code>User\CompetitionConfig.h</code> 与 <code>Config\board_config.h</code>（共 50 个宏）。不用选文件夹、不用授权。</li>
+<code>User\CompetitionConfig.h</code> 与 <code>Config\board_config.h</code>（共 52 个宏）。不用选文件夹、不用授权。</li>
         <li>在下面按需改（角色三选一；标了“没接”的板载外设不会初始化/不跑 Task；十一节是 5 个串口波特率）。页面实时校验 + 「将修改的宏」diff。</li>
-        <li>点<b>顶部</b> <b>「💾 保存到 CompetitionConfig.h」</b> → 两个文件各自备份 <code>.bak-时间戳</code> → 只改 <code>#define</code> 的值 → 回读 50 项校验 → 失败自动还原。</li>
+<li>点<b>顶部</b> <b>「💾 保存到 CompetitionConfig.h」</b> → 两个文件各自备份 <code>.bak-时间戳</code> → 只改 <code>#define</code> 的值 → 回读 52 项校验 → 失败自动还原。</li>
         <li>回 Keil <b>Rebuild</b>（改过角色/链路/板载外设/波特率宏的要重新烧录）。Keil 里开着这些文件的话请让它<b>重新载入</b>。</li>
       </ol>
       <p><b>备用 1（file:// 直接开 index.html）</b>：点「📂 打开 比赛工程 文件夹（读 + 写）」→ 选 <code>比赛工程</code> 根文件夹 → 允许。
@@ -148,7 +148,7 @@
 'use strict';
 
 /* =====================================================================
- * 1. 配置 schema —— 与 User/CompetitionConfig.h 一一对应（共 45 个宏）
+ * 1. 配置 schema —— 与 User/CompetitionConfig.h 一一对应（共 47 个宏）
  *    kind: role | bool | enum | int | hex | str
  * ===================================================================== */
 const DEFAULT_PROJ = 'D:\\All_projects\\Get_ready\\比赛工程';
@@ -169,7 +169,7 @@ const SCHEMA = [
     fields: [
       { key: 'CLOUD_VIA_WIFI', kind: 'bool', label: '网关上云链路', default: 0,
         trueLabel: 'WiFi ESP-12F（USART2）', falseLabel: '4G EC600M（UART4；LINK_USE_NB=1 时为 NB）',
-        help: '1 = WiFi 上云（最高优先级）；0 = 4G EC600M，但若下面 LINK_USE_NB=1 则改走 NB-IoT（备用云出口）。' },
+        help: '1 = WiFi 上云（最高优先级，但 BOARD_HAS_WIFI=0 屏蔽后不生效、按下面优先级回落）；0 = 4G EC600M，但若下面 LINK_USE_NB=1 则改走 NB-IoT（备用云出口）。' },
       { key: 'CLOUD_PAYLOAD_MODE', kind: 'enum', label: '上云 payload 格式', default: 0,
         options: [ { v: 0, label: '0 = 官方属性数组（默认，正赛）' }, { v: 1, label: '1 = 旧网页扁平格式（Tools/Web）' } ],
         help: '0: [{"id":"Temp","value":"25.2"},...]；1: {"device_id":1,"temp":25.2,...}。改协议见 cloud_payload.c。' },
@@ -179,7 +179,7 @@ const SCHEMA = [
     ],
   },
   {
-    id: 'board', title: '三、板载外设有无（本节点实际焊/接的）', desc: '0 = 本节点没接 → main 不初始化、不跑它的 Task；1 = 有（VET6 比赛板默认全 1）。能自动探测的（W25Q16/RTC/RC522/4G）即使开着也会在初始化失败时自动跳过。',
+    id: 'board', title: '三、板载外设有无 / WiFi-4G 屏蔽（本节点实际焊/接的）', desc: '0 = 本节点没接或要屏蔽 → 不初始化、不跑它的 Task；1 = 有（VET6 比赛板默认全 1）。能自动探测的（W25Q16/RTC/RC522/4G）即使开着也会在初始化失败时自动跳过。BOARD_HAS_WIFI/BOARD_HAS_4G=0 即屏蔽对应无线云出口。',
     fields: [
       { key: 'BOARD_HAS_FLASH', kind: 'bool', label: 'W25Q16（PB12~PB15）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '=1 读 JEDEC（FFFFFF=没接，打印 not found）；=0 完全不碰。' },
       { key: 'BOARD_HAS_RTC', kind: 'bool', label: 'RX8010SJ + I2C2（PB10/PB11）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: 'I2C2 上只有 RTC，I2C2 初始化/扫描跟着这个开关走；=1 读失败打印 not found。' },
@@ -188,6 +188,8 @@ const SCHEMA = [
       { key: 'BOARD_HAS_CAN', kind: 'bool', label: 'CAN1（PD0/PD1）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关（控制器在 MCU 内）。' },
       { key: 'BOARD_HAS_BUZZER', kind: 'bool', label: '蜂鸣器（PC9）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关。' },
       { key: 'BOARD_HAS_RC522', kind: 'bool', label: 'RC522（PE2~PE6）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '=1 且 RC522_Init() 读版本返回 0 → 自动不跑 RC522_Task；=0 连 init 都不调。' },
+      { key: 'BOARD_HAS_WIFI', kind: 'bool', label: 'WiFi 上云（ESP-12F，USART2）', default: 1, trueLabel: '启用', falseLabel: '屏蔽（不初始化/不跑）', help: '=0 屏蔽 WiFi：不初始化 Esp12/MqttTcp、不跑 Task、RadioLink USART2 不选 WiFi；即使 CLOUD_VIA_WIFI=1 也不算 WiFi 上云，自动落到 NB/4G。' },
+      { key: 'BOARD_HAS_4G', kind: 'bool', label: '4G 上云（EC600M，UART4）', default: 1, trueLabel: '启用', falseLabel: '屏蔽（不初始化/不跑）', help: '=0 屏蔽 4G 上云：不调 Cell_Init、不跑 Cell_Task，RadioLink UART4 也不选 4G。未选 NB/WiFi 时网关就没有云出口（只缓存/本地，或蓝牙演示）。' },
     ],
   },
   {
@@ -198,10 +200,10 @@ const SCHEMA = [
         help: '0 = LoRa（255MESH 模块），1 = ZigBee（E18 模块）。节点与网关必须同一个值。' },
       { key: 'LINK_USE_BLE', kind: 'bool', label: 'USART2 给蓝牙（PB0=1）——主从备用演示', default: 0,
         trueLabel: '1 = 蓝牙主从演示（不跑业务）', falseLabel: '0 = 不用蓝牙（USART2 按上云链路）',
-        help: '1 = 官方实验8-2等价的蓝牙主从备用演示：GATEWAY角色=主机，NODE1/NODE2=从机；KEY1/KEY2 发 +LED1 ON/OFF。开启后不跑 LoRa/云业务，且 CLOUD_VIA_WIFI 必须为 0（否则编译 #error）。只能 1主1从。' },
+        help: '1 = 官方实验8-2等价的蓝牙主从备用演示：GATEWAY角色=主机，NODE1/NODE2=从机；KEY1/KEY2 发 +LED1 ON/OFF。开启后不跑 LoRa/云业务，且 CLOUD_VIA_WIFI 必须为 0（或 BOARD_HAS_WIFI=0 把 WiFi 屏蔽；否则编译 #error）。只能 1主1从。' },
       { key: 'LINK_USE_NB', kind: 'bool', label: 'UART4 给 NB-IoT（PB2=1）——备用云出口', default: 0,
         trueLabel: '1 = NB-IoT BC260Y（上云备用）', falseLabel: '0 = 4G EC600M',
-        help: 'NB 与 4G 共用 UART4，二选一。LINK_USE_NB=1 且 CLOUD_VIA_WIFI=0 时，网关自动上云改走 NB（同一 payload/topic）；若 CLOUD_VIA_WIFI=1 同时开则仍 WiFi 优先。需 NB SIM 卡，驱动待实物验证。' },
+        help: 'NB 与 4G 共用 UART4，二选一。LINK_USE_NB=1 且 WiFi 未生效（CLOUD_VIA_WIFI=0 或 BOARD_HAS_WIFI=0）时，网关自动上云改走 NB（同一 payload/topic）；WiFi 有效时 WiFi 优先。需 NB SIM 卡，驱动待实物验证。' },
     ],
   },
   {
@@ -393,17 +395,24 @@ function validateState(v) {
   if (roleSum !== 1) {
     errors.push('角色：APP_ROLE_NODE1 / APP_ROLE_NODE2 / APP_ROLE_GATEWAY 必须恰好一个为 1。');
   }
-  if (v.LINK_USE_BLE === 1 && v.CLOUD_VIA_WIFI === 1) {
-    errors.push('冲突：LINK_USE_BLE=1 与 CLOUD_VIA_WIFI=1 不能同时开（蓝牙与 WiFi 共用 USART2，编译会 #error）。');
+  const wifiActive = v.CLOUD_VIA_WIFI === 1 && v.BOARD_HAS_WIFI === 1;
+  if (v.LINK_USE_BLE === 1 && wifiActive) {
+    errors.push('冲突：LINK_USE_BLE=1 与 CLOUD_VIA_WIFI=1 不能同时开（蓝牙与 WiFi 共用 USART2，编译会 #error）。若 WiFi 已被 BOARD_HAS_WIFI=0 屏蔽则不算冲突。');
+  }
+  if (v.BOARD_HAS_WIFI === 0 && v.CLOUD_VIA_WIFI === 1) {
+    warnings.push('BOARD_HAS_WIFI=0 已屏蔽 WiFi：CLOUD_VIA_WIFI=1 不生效，实际按下一优先级回落（LINK_USE_NB=1→NB，否则 BOARD_HAS_4G=1→4G；都没有→无云出口）。');
+  }
+  if (v.BOARD_HAS_4G === 0 && !wifiActive && v.LINK_USE_NB === 0) {
+    warnings.push('BOARD_HAS_4G=0 且没有可用的 WiFi / NB 云出口：网关会自动上云 hold（只缓存/本地或蓝牙演示时可以这样）。');
   }
   if (v.WIFI_AT_PASSTHROUGH === 1) {
     warnings.push('WIFI_AT_PASSTHROUGH=1 是串口 AT 透传调试模式（跳过 CLI/Role/MQTT 业务），正常上云必须为 0。');
   }
   if (v.LINK_USE_NB === 1) {
-    if (v.CLOUD_VIA_WIFI === 1) {
+    if (wifiActive) {
       warnings.push('LINK_USE_NB=1 但 CLOUD_VIA_WIFI=1：两者同时开时 WiFi 上云优先，NB 不参与自动上云。要 NB 上云请把 CLOUD_VIA_WIFI 设为 0。');
     } else {
-      warnings.push('LINK_USE_NB=1 且 CLOUD_VIA_WIFI=0：网关上云走 NB-IoT（备用）。驱动仍有“待实物核对”的 AT 命令，需 NB SIM 卡并先上板验证。');
+      warnings.push('LINK_USE_NB=1 且 WiFi 未生效（CLOUD_VIA_WIFI=0 或 WiFi 被 BOARD_HAS_WIFI=0 屏蔽）：网关上云走 NB-IoT（备用）。驱动仍有“待实物核对”的 AT 命令，需 NB SIM 卡并先上板验证。');
     }
   }
   if (v.LINK_USE_BLE === 1) {
@@ -669,7 +678,8 @@ if (typeof document !== 'undefined') {
       } else if (f.kind === 'hex') {
         control = '<input class="inp num" type="text" data-key="' + esc(f.key) + '" data-kind="hex" id="' + id + '" spellcheck="false" autocomplete="off" placeholder="0x' + '0'.repeat((f.width || 2) - 1) + '0">';
       } else {
-        control = '<input class="inp' + (f.password ? ' pwd' : '') + '" type="' + (f.password ? 'password' : 'text') + '" data-key="' + esc(f.key) + '" data-kind="str" id="' + id + '" autocomplete="off" spellcheck="false">';
+        /* 密码字段默认用 text 显示（用户要求“要能看的”）；勾选框默认 checked，取消后由 showPwd 事件切成 password。 */
+        control = '<input class="inp' + (f.password ? ' pwd' : '') + '" type="text" data-key="' + esc(f.key) + '" data-kind="str" id="' + id + '" autocomplete="off" spellcheck="false">';
       }
       const help = f.help ? '<div class="help">' + esc(f.help) + '</div>' : '';
       const label = f.kind === 'bool'
@@ -1113,7 +1123,7 @@ if (typeof document !== 'undefined') {
           saveResult.innerHTML = '<div class="msg ok">没有需要修改的项（文件已经是这些值）。</div>';
           return;
         }
-        /* 3) 页面再回读校验两个文件共 50 项 */
+/* 3) 页面再回读校验两个文件共 52 项 */
         for (const fd of FILE_DESC) {
           const vr = await fetch('/api/read' + fd.q, { cache: 'no-store' });
           const vtext = await vr.text();

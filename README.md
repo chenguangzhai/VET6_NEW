@@ -88,7 +88,7 @@ SysTick 推动。
 |---|---|---|
 | 角色 | `APP_ROLE_NODE1` / `APP_ROLE_NODE2` / `APP_ROLE_GATEWAY` | 三选一，只能一个为 1 |
 | 槽位 USART3 | `LINK_USE_ZIGBEE` | 0=LoRa，1=ZigBee |
-| 槽位 USART2 | `LINK_USE_BLE` | 1=**蓝牙主从备用演示**（RC6621A；GATEWAY=主机，NODE1/NODE2=从机；不跑正式业务；此时 `CLOUD_VIA_WIFI` 必须为 0，否则 #error）；0=不用蓝牙 |
+| 槽位 USART2 | `LINK_USE_BLE` | 1=**蓝牙主从备用演示**（RC6621A；GATEWAY=主机，NODE1/NODE2=从机；不跑正式业务；此时 `CLOUD_VIA_WIFI` 必须为 0，或 WiFi 已被 `BOARD_HAS_WIFI=0` 屏蔽，否则 #error）；0=不用蓝牙 |
 | 槽位 UART4 | `LINK_USE_NB` | 1=UART4 给 NB-IoT BC260Y（**备用云出口**：`CLOUD_VIA_WIFI=0` 时网关自动上云改走 NB）；0=4G EC600M（默认）。NB 与 4G 互斥 |
 | 4G MQTT | `CELL_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 服务器、账号/设备名、上下行 Topic |
 | LoRa | `LORA_NETWORK_ID` | 24 位网络 ID，节点与网关一致 |
@@ -96,7 +96,7 @@ SysTick 推动。
 | 上云格式 | `CLOUD_PAYLOAD_MODE` | 0=官方实验13 属性数组（默认）；1=旧网页扁平格式。协议适配层在 `Application/Middle/CloudPayload/cloud_payload.c` |
 | WiFi（STA） | `ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT` | 热点名/密码、TCP 地址（AP 已从驱动删除，只剩 STA） |
 | 调试 | `WIFI_AT_PASSTHROUGH` | 1=USART1↔USART2 串口 AT 透传桥（官方实验 7-1 口径），跳过业务；默认 0 |
-| 板载外设 | `BOARD_HAS_FLASH` / `BOARD_HAS_RTC` / `BOARD_HAS_LCD` / `BOARD_HAS_TOUCH` / `BOARD_HAS_CAN` / `BOARD_HAS_BUZZER` / `BOARD_HAS_RC522` | 本节点有没有接这些板载外设：1=有（默认，VET6 板）；0=没接 → 不初始化、不跑 Task（练手板/缺件调试） |
+| 板载外设 / 屏蔽 | `BOARD_HAS_FLASH` / `BOARD_HAS_RTC` / `BOARD_HAS_LCD` / `BOARD_HAS_TOUCH` / `BOARD_HAS_CAN` / `BOARD_HAS_BUZZER` / `BOARD_HAS_RC522` / `BOARD_HAS_WIFI` / `BOARD_HAS_4G` | 本节点有没有接这些板载外设：1=有（默认，VET6 板）；0=没接/要屏蔽 → 不初始化、不跑 Task。`BOARD_HAS_WIFI=0`/`BOARD_HAS_4G=0` 即屏蔽对应无线云出口（见 5.4） |
 | ZigBee | `ZIGBEE_DEF_DEVTYPE`、`ZIGBEE_DEF_PANID` | 默认设备角色、PANID |
 | NB-IoT | `NB_APN`、`NB_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 备用云出口用；默认值已对齐 4G 的官方平台（同 broker/身份/Topic），APN 按 NB SIM 卡改 |
 | 业务 | `ROLE_NODE_REPORT_MS`、`ROLE_MOTOR_REPORT_MS`、`ROLE_GATEWAY_PUB_MS`、`SENSOR_ADDR_AIR`、`RELAY_ADDR`、`SENSOR_POLL_MS`、`RELAY_POLL_MS` | 上报周期、RS485 从站地址和轮询周期 |
@@ -137,9 +137,9 @@ SysTick 推动。
 | USART3 | LoRa 255MESH / ZigBee E18 | `LINK_USE_ZIGBEE`（0=LoRa，1=ZigBee） | PB1 |
 | UART4 | 4G EC600M / NB-IoT BC260Y | `LINK_USE_NB`（0=4G，1=NB） | PB2；4G=PE11、NB=PE12 |
 
-- 同一槽位同一时刻只能选一个：`LINK_USE_BLE=1` 与 `CLOUD_VIA_WIFI=1` 同时开会直接 `#error`
-  （蓝牙与 WiFi 共用 USART2）。`LINK_USE_NB` 与 `CLOUD_VIA_WIFI` 无关（不同串口）；两者同时为 1 时
-  WiFi 上云优先，NB 不参与自动上云。
+- 同一槽位同一时刻只能选一个：`LINK_USE_BLE=1` 与有效 WiFi 同时开会直接 `#error`（蓝牙与 WiFi 共用 USART2；
+  `BOARD_HAS_WIFI=0` 屏蔽 WiFi 后不再冲突）。`LINK_USE_NB` 与 `CLOUD_VIA_WIFI` 无关（不同串口）；若 WiFi 有效
+  （`CLOUD_VIA_WIFI=1` 且 `BOARD_HAS_WIFI=1`），WiFi 上云优先，NB 不参与自动上云。
 - 改完 Rebuild 烧录；实际生效看串口 `link` 的 `cfg`（宏值）与 `effective`（实际 owner）两行。
 - 2026-12-17 起两种备用模式：
   - `LINK_USE_NB=1` 且 `CLOUD_VIA_WIFI=0` → **NB-IoT 备用云出口**：网关自动上云改走 NB（见 5.1）；单独用
@@ -184,7 +184,7 @@ Rebuild 烧录。WiFi 上云时 `RadioLink` 的 WiFi 槽自动为 `RL_MOD_WIFI`�
 
 只用于“万一考蓝牙主从/官方实验 8-2”的备用演示，**不是节点数据自动上报链路，也不接 LoRa/ZigBee/云业务**：
 
-- 配置：`LINK_USE_BLE=1`、`CLOUD_VIA_WIFI=0`（自动满足 `#error` 检查）；`LINK_USE_NB=0`（建议）；
+- 配置：`LINK_USE_BLE=1`、`CLOUD_VIA_WIFI=0`（或 `BOARD_HAS_WIFI=0` 屏蔽 WiFi；满足 `#error` 检查）；`LINK_USE_NB=0`（建议）；
   角色决定主从：**GATEWAY = 主机**，**NODE1 / NODE2 = 从机**（只用 NODE1 或 NODE2 其中一块；固定 MAC 只能一对一连）。
 - 预编译固件：`build/release/VET6_StdPeriph_GATEWAY_BLE_MASTER.hex`（主机）、
   `build/release/VET6_StdPeriph_NODE1_BLE_SLAVE.hex` / `VET6_StdPeriph_NODE2_BLE_SLAVE.hex`（从机，任选一块）。
@@ -228,8 +228,8 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 
 ### 5.4 没接的硬件不初始化：`BOARD_HAS_*` 逐项开关 + 自动探测
 
-`User/CompetitionConfig.h` 有一组“本节点有没有接”的开关（默认全 1 = VET6 比赛板全量；
-0 = 没接 → `main.c` 不初始化它、也不跑对应 Task）：
+`User/CompetitionConfig.h` 有一组“本节点有没有接 / 要不要用”的开关（默认全 1 = VET6 比赛板全量；
+0 = 没接或屏蔽 → 不初始化它、也不跑对应 Task）：
 
 | 开关 | 对应外设 | 说明 |
 |---|---|---|
@@ -240,6 +240,15 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 | `BOARD_HAS_CAN` | CAN1 | 只能靠开关（控制器在 MCU 内） |
 | `BOARD_HAS_BUZZER` | PC9 蜂鸣器 | 只能靠开关 |
 | `BOARD_HAS_RC522` | MFRC522 | =1 时 `RC522_Init()` 读版本：返回 0 → 不跑 `RC522_Task`（自动跳过） |
+| `BOARD_HAS_WIFI` | WiFi 上云（ESP-12F，USART2） | **=0 屏蔽 WiFi**：不初始化 Esp12/MqttTcp、不跑 Task，`RadioLink` USART2 不选 WiFi。屏蔽优先：即使 `CLOUD_VIA_WIFI=1` 也不生效，自动回落 NB/4G |
+| `BOARD_HAS_4G` | 4G 上云（EC600M，UART4） | **=0 屏蔽 4G**：不调 `Cell_Init`/不跑 `Cell_Task`，`RL_CFG_4G_NB_SLOT` 变空。没选 NB/WiFi 时网关就无云出口（只缓存/本地或蓝牙演示） |
+
+**屏蔽 WiFi / 4G 的用法（2026-12-17 新增）**
+- 屏蔽 WiFi：`BOARD_HAS_WIFI=0` 即可（即使 `CLOUD_VIA_WIFI=1` 也不生效）。自动回落：`LINK_USE_NB=1`→NB；否则 `BOARD_HAS_4G=1`→4G；都没有→无云出口。
+- 屏蔽 4G：`BOARD_HAS_4G=0`。仍可用 WiFi（`CLOUD_VIA_WIFI=1` + `BOARD_HAS_WIFI=1`）或 NB（`LINK_USE_NB=1`）。
+- 两个都屏蔽：`BOARD_HAS_WIFI=0`、`BOARD_HAS_4G=0`、`LINK_USE_NB=0`（`CLOUD_VIA_WIFI` 设什么都不生效）→ 网关没有云出口，
+  `role_cloud_ready()` 返回 false，`gw_publish()` 只缓存并打印 `no cloud path ... hold`；可做纯本地/缓存或蓝牙演示（`LINK_USE_BLE=1`）。
+- 屏蔽只是不初始化/不跑该云驱动，不删除源码；驱动 `.c` 仍编进工程（以后要恢复只改回 1）。
 
 **自动探测（开关=1 时仍生效）**
 - RC522：`RC522_Init()` 返回 0（没读到版本寄存器）→ `s_rc522_present=0` → 主循环不调 `RC522_Task`。
@@ -247,11 +256,12 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
   **停止 5s 重连循环**；板子复位后重新开始。日志：`[CELL] 连续 3 次 AT 无响应，判为未接 → 停止重试（复位后重来）`。
 - W25Q16 / RX8010：初始化失败只打印 not found，之后不再使用。
 
-**不管的范围**：无线槽位（LoRa/ZigBee/4G/NB/WiFi/BLE）仍由 `LINK_USE_*` / `CLOUD_VIA_WIFI` 决定——
-它们是“选哪个模块”的开关、不是“有没有接”的探测。LoRa 目前仍是 255MESH 的 `ATWR/ATCI` 驱动
+**无线槽位**：LoRa/ZigBee/NB/BLE 仍由 `LINK_USE_*` / `CLOUD_VIA_WIFI` 决定（“选哪个模块”的开关）；
+**WiFi / 4G 例外**：除云出口选择外，还受 `BOARD_HAS_WIFI` / `BOARD_HAS_4G` 屏蔽——0 = 不初始化、不跑、槽位不选它。
+**屏蔽优先于云出口选择**：`BOARD_HAS_WIFI=0` 时即使 `CLOUD_VIA_WIFI=1` 也不走 WiFi（自动回落 NB 或 4G，`#error` 不再触发）；两者都没屏蔽时可正常用 4G；`BOARD_HAS_4G=0` 且没选 NB/WiFi → 无云出口（`role_cloud_ready()` 返回 false，只缓存）。LoRa 目前仍是 255MESH 的 `ATWR/ATCI` 驱动
 （`[LORA] cfg no reply` 后进“假 ready”）；E22-400T22D 的适配没做（用户说先忽略 LoRa 模块）。
 
-**练手板（只有 WiFi/串口）示例**：`BOARD_HAS_*` 七个全 0；`CLOUD_VIA_WIFI=1`（WiFi 上云）；要 LoRa 槽就设
+**练手板（只有 WiFi/串口）示例**：板载外设 7 个全 0；`BOARD_HAS_WIFI=1`、`BOARD_HAS_4G=0`；`CLOUD_VIA_WIFI=1`（WiFi 上云）；要 LoRa 槽就设
 `RL_CFG_LORA_ZIGBEE_SLOT=RL_MOD_NONE`（可通过 Keil Define）。这样启动只剩 PWM/ADC/RadioLink/Role/CLI 的日志。
 
 ### 5.5 配置网页：`tools/config_editor/`（给 `CompetitionConfig.h` + `board_config.h` 的图形界面）
@@ -260,16 +270,18 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 `http://127.0.0.1:端口/` → 页面**自动读入** `../../User/CompetitionConfig.h` 与 `../../Config/board_config.h`
 （按脚本位置相对定位，**不用选文件夹、不用授权**）→ 表单里改（角色三选一、开关/枚举/数字/字符串/十六进制；
 **十一节 = 5 个串口波特率**；实时校验 + 新旧值 diff）→ **「💾 保存到 CompetitionConfig.h」**（顶部工具条）→
-服务按文件各自备份 `*.bak-时间戳`、只替换 `#define` 的值（其它字节/注释/换行原样保留）、回读 50 项校验（失败还原）→ 回 Keil Rebuild。
+服务按文件各自备份 `*.bak-时间戳`、只替换 `#define` 的值（其它字节/注释/换行原样保留）、回读 52 项校验（失败还原）→ 回 Keil Rebuild。
 用完关掉黑窗口即停。
-- 覆盖 **50 个宏** = `CompetitionConfig.h` 45 个 + `board_config.h` 的 5 个波特率（`BOARD_UART_DEBUG_BAUD` / `4G` / `RS485` /
+- 覆盖 **52 个宏** = `CompetitionConfig.h` 47 个 + `board_config.h` 的 5 个波特率（`BOARD_UART_DEBUG_BAUD` / `4G` / `RS485` /
   `LORA` / `WIFI`，范围 1200~4608000）。`board_config.h` 其余 100 个引脚宏不纳入页面、原样保留。
 - 本地小服务 `server.ps1`（PowerShell 5.1，UTF-8 带 BOM）：`TcpListener(127.0.0.1, 随机空闲端口)`；`GET /`、
   `GET /api/read[?f=board]`、`POST /api/write[?f=board]`；相对路径 `$PSScriptRoot\..\..\{User,Config}`——**整个比赛工程换位置都照用**。
 - 备用 1：直接浏览器打开 `index.html`（`file://`）→ File System Access API：点「📂 打开 比赛工程 文件夹（读 + 写）」选
-  `比赛工程` 根文件夹（含 `User`、`Config`）→ 50 个宏；选一次记住；过期点一次允许 → 保存同样直写（各自备份 + 回读）。
+  `比赛工程` 根文件夹（含 `User`、`Config`）→ 52 个宏；选一次记住；过期点一次允许 → 保存同样直写（各自备份 + 回读）。
 - 备用 2：`读取头文件（只读，可多选 2 个文件）` + 底部「生成 apply_config.bat（备用下载）」→ 双击 bat（下载的 bat 会被 Edge 打
   `ZoneId=4` 受限站点 → Windows 拦；右键属性→解除锁定 或 `Unblock-File` 才可运行）。
+- 密码字段（`CELL_MQTT_PASS` / `ESP12_STA_PWD` / `NB_MQTT_PASS`）默认明文显示（右上角「显示口令/密码」默认勾选，取消勾选可遮挡）；
+  页面只读取本机 `User/CompetitionConfig.h`，上传 GitHub 的 `index.html` 只有占位符默认值，不含真实热点密码。
 - ⚠ 页面/生成物含 SSID / 密码 / MQTT 口令明文 → `.gitignore` 已忽略 `apply_config*.bat`、`*.bak-*`；别提交/外传。
 - 以后头文件加了新宏：页面读文件时会列为「未纳入页面（原样保留）」，需在 `index.html` 的 `SCHEMA` 里补上。
 - 详见 `tools/config_editor/使用说明.md`。
@@ -484,6 +496,20 @@ pwsh -File tools\host_test\build_and_run.ps1
     宿主 `build_and_run.ps1` 全过（test_json 80/80、test_modbus 70/70、cloud_payload 14/14 ×2、test_mqtt_tcp PASS）。
   - **NB 与 BLE 两条备用路径都未上板验证**：NB 驱动仍有待实物核对的 AT 命令（无 NB SIM/实物）；BLE 逻辑照官方
     8-2 移植但无实物（板子在队友处）。上板时先看 `link` 的 `uart4: nb ready`、`[BLE-MS]` 日志。
+
+- **2026-12-17 下午 WiFi / 4G 可屏蔽（新增 `BOARD_HAS_WIFI` / `BOARD_HAS_4G`，默认 1）**：
+  - `BOARD_HAS_WIFI=0`：屏蔽优先——不选 WiFi 槽/不初始化 Esp12/MqttTcp/不跑 Task，即使 `CLOUD_VIA_WIFI=1` 也不生效；
+    实际云出口自动回落：`LINK_USE_NB=1`→NB，否则 `BOARD_HAS_4G=1`→4G，都没有→无云出口（`role_cloud_ready()` 返 false）。
+    只有 `LINK_USE_BLE=1 && CLOUD_VIA_WIFI=1 && BOARD_HAS_WIFI=1` 才编译 `#error`。
+  - `BOARD_HAS_4G=0`：不调 `Cell_Init` / 不跑 `Cell_Task`，`RL_CFG_4G_NB_SLOT` 变 NONE；`role_cloud_ready()` 在无 WiFi/NB 时返 false。
+  - `RadioLink` 槽位规则、`role.c` 的云出口判断/初始化/日志同步；配置网页加两个字段并校验（现在是 52 宏：47 user + 5 board）。
+  - Keil 5.24 变体全部 0 Error/0 Warning：`GATEWAY_4G_MASKWIFI` 91364/6780/476/29940（与 4G 同尺寸）、
+    `GATEWAY_WIFI_MASK4G` 89696/6688/476/30996、`GATEWAY_NOCLOUD` 87260/6764/476/29940（新增
+    `VET6_StdPeriph_GATEWAY_4G_MASKWIFI.hex` / `..._GATEWAY_WIFI_MASK4G.hex` / `..._GATEWAY_NOCLOUD.hex`）；
+    回落语义验证：`CLOUD_VIA_WIFI=1 + BOARD_HAS_WIFI=0` 编出 91364（与 4G 一致）、再加 `LINK_USE_NB=1` 编出 87360（与 NB 一致）；
+    回归重编 `GATEWAY_4G`、`GATEWAY_WIFI`、`GATEWAY_NB`、`GATEWAY_BLE_MASTER`、`NODE1/2_BLE_SLAVE` 尺寸/md5 与上午一致；
+    当前本地配置（NODE1+WiFi）84416/6760/464/29592 仍 0/0。宿主 5 套全过；配置网页 Node 逻辑测得 FIELDS=52、52 宏识别无 missing、
+    新校验/回落符合预期（E2E 未重跑）。
 
 没有比赛板实物，因此本阶段不等同于上板验收；上板时要逐项确认模块供电、ESP/EC600M
 固件版本、RS485 地址和 LoRa 网络参数。LCD 文字还要上板确认：不花屏、字号/颜色/背景/

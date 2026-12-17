@@ -45,9 +45,9 @@ typedef enum
 /* ==================== 编译期配置（改这里就能换模块，不用碰逻辑） ==================== */
 
 /* 槽位默认归属由 User/CompetitionConfig.h 的开关决定（现场只改那一处即可）：
-     USART2：LINK_USE_BLE=1 → 蓝牙；否则 CLOUD_VIA_WIFI=1 → WiFi；否则空
+     USART2：LINK_USE_BLE=1 → 蓝牙；否则 CLOUD_VIA_WIFI=1 且 BOARD_HAS_WIFI=1 → WiFi；否则空
      USART3：LINK_USE_ZIGBEE（0=LoRa 255MESH，1=ZigBee E18）
-     UART4 ：LINK_USE_NB=1 → NB-IoT BC260Y；否则 4G EC600M
+     UART4 ：LINK_USE_NB=1 → NB-IoT BC260Y；否则 BOARD_HAS_4G=1 → 4G EC600M；否则空（4G 已屏蔽）
    改完必须重新编译 + 烧录，运行期固定；节点和网关的链路宏必须一致。
    想看当前值：串口敲 `link`（cfg 宏值 + effective 实际 owner）。 */
 
@@ -56,10 +56,10 @@ typedef enum
 #ifndef RL_CFG_WIFI_BLE_SLOT
 #  if LINK_USE_BLE
 #    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_BLE      /* USART2：蓝牙（LINK_USE_BLE=1，和 WiFi 互斥） */
-#  elif CLOUD_VIA_WIFI
+#  elif CLOUD_VIA_WIFI && BOARD_HAS_WIFI
 #    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_WIFI     /* USART2：WiFi 上云时使用 */
 #  else
-#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_NONE     /* USART2：4G 上云时默认空着 */
+#    define RL_CFG_WIFI_BLE_SLOT    RL_MOD_NONE     /* USART2：4G/NB 上云或 WiFi 被屏蔽时空着 */
 #  endif
 #endif
 #ifndef RL_CFG_LORA_ZIGBEE_SLOT
@@ -72,8 +72,10 @@ typedef enum
 #ifndef RL_CFG_4G_NB_SLOT
 #  if LINK_USE_NB
 #    define RL_CFG_4G_NB_SLOT       RL_MOD_NB       /* UART4 ：NB-IoT（LINK_USE_NB=1） */
-#  else
+#  elif BOARD_HAS_4G
 #    define RL_CFG_4G_NB_SLOT       RL_MOD_4G       /* UART4 ：4G（默认） */
+#  else
+#    define RL_CFG_4G_NB_SLOT       RL_MOD_NONE     /* UART4 ：4G 被 BOARD_HAS_4G=0 屏蔽，槽位空着 */
 #  endif
 #endif
 
