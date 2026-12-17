@@ -134,7 +134,8 @@
     <p class="desc">
       表单对应 <code>User/dl_custom.json</code>；下拉框都可以直接手输新值。
       保存后会生成 <code>User/dl_gen.h</code>、<code>User/dl_gen.c</code>、<code>User/dl_actions.c</code>（只在不存在时创建 stub，不覆盖手写内容）和给监控网页用的 <code>User/dl_web_config.js</code>。
-      协议仍为 JSON：默认 <code>{"cmd":"buzzer","value":"1","target":"n1"}</code>。改完回 Keil Rebuild。
+      协议仍为 JSON：默认 <code>{"cmd":"buzzer","value":"1","target":"n1"}</code>。
+      蜂鸣器 <code>onMs</code> 预设：<code>null</code> = 收到 1 后常响直到收到 0；数字 = 固定响多少毫秒（1~65535）。改完回 Keil Rebuild。
     </p>
     <div class="fields">
       <div class="field"><div class="flabel"><label for="dlFldCmd">命令字段名</label><code>DL_FIELD_CMD</code></div>
@@ -166,7 +167,7 @@
       <option value="0,25,50,75,100"></option><option value="0"></option>
     </datalist>
     <datalist id="dlLstPreset">
-      <option value="on=1,off=0,onMs=10000"></option><option value="speed=50"></option>
+      <option value="on=1,off=0,onMs=null"></option><option value="on=1,off=0,onMs=10000"></option><option value="speed=50"></option>
     </datalist>
     <div class="row" style="margin-top:12px"><span class="muted"><b>命令表</b>（改变字段名后，网页的自定义下行也会同步使用 <code>User/dl_web_config.js</code> 里的字段名）</span></div>
     <div id="dlRows"></div>
@@ -229,6 +230,35 @@
     </div>
     <div id="ulMsgs"></div>
     <div id="ulResult"></div>
+  </section>
+
+  <section class="card sec" id="nrptCard">
+    <div class="secHead"><h2>节点上报字段（蜂鸣器状态 / 自定义）</h2><span class="pill">生成 User/node_report_gen.h / node_report_gen.c</span></div>
+    <p class="desc">
+      让节点通过 LoRa 上报额外字段（如 NODE1 蜂鸣器真实状态）。
+      <code>buzzer</code> 是内置来源（固件读 <code>Buzzer_IsOn()</code>，无需手填）；
+      <code>custom</code> 需你在 <code>User/node_report_actions.c</code> 手写取值函数（已存在不会被覆盖）。
+      保存后生成文件，回 Keil Rebuild 并烧录节点；网关侧在上行字段表里加同名映射即可上云/网页显示。
+    </p>
+    <div class="row" style="margin-top:4px">
+      <label style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="nrptEnabled" style="width:15px;height:15px"> 启用节点上报字段（NODE1/NODE2 主循环里追加字段）</label>
+    </div>
+    <datalist id="nrptLstName">
+      <option value="buzzer"></option><option value="custom1"></option><option value="battery"></option>
+    </datalist>
+    <datalist id="nrptLstHandler">
+      <option value="NodeReport_custom1"></option><option value="NodeReport_battery"></option>
+    </datalist>
+    <div class="row" style="margin-top:10px"><span class="muted"><b>上报字段表</b>（节点 JSON 里追加的 key；下拉可手输）</span></div>
+    <div id="nrptRows"></div>
+    <div class="actions">
+      <button type="button" id="nrptAddBtn" class="ghost">+ 添加字段</button>
+      <button type="button" id="nrptSaveBtn" class="primary">💾 保存并生成节点上报</button>
+      <button type="button" id="nrptResetBtn" class="ghost">恢复默认节点上报</button>
+      <span id="nrptHint" class="muted"></span>
+    </div>
+    <div id="nrptMsgs"></div>
+    <div id="nrptResult"></div>
   </section>
 
   <section class="card" id="summaryCard">
@@ -835,6 +865,19 @@ function dlValidateConfig(cfg) {
       for (const k of Object.keys(c.presets)) {
         if (!dlIsIdent(k)) errors.push(label + '的预设名非法：' + k);
       }
+      if (kind === 'buzzer' && Object.prototype.hasOwnProperty.call(c.presets, 'onMs')) {
+        const v = String(c.presets.onMs == null ? '' : c.presets.onMs).trim().toLowerCase();
+        if (v !== '' && v !== 'null') {
+          if (!/^\d+$/.test(v)) {
+            errors.push(label + '的 onMs 只能是 null（常响）或 1~65535 的毫秒数');
+          } else {
+            const ms = Number(v);
+            if (ms < 1 || ms > 65535) {
+              errors.push(label + '的 onMs 超出范围（1~65535 毫秒）');
+            }
+          }
+        }
+      }
     }
   }
   if (!builtins.buzzer) warnings.push('没有配置 buzzer 内置 handler（DL_CMD_BUZZER 为空）；蜂鸣器相关旧数组不受影响');
@@ -880,6 +923,7 @@ function dlBuildFiles(cfg) {
   }
   h.push('');
   h.push('/* 预设值（手写 handler 可直接引用；值均为字符串，数字用 atoi/strtoul 转） */');
+  h.push('/* buzzer 专用：onMs="null"/空串 = 常响直到 OFF；onMs="数字" = 固定响 N 毫秒 */');
   const presetMacros = {};
   for (const c of (cfg.commands || [])) {
     const kind = dlHandlerKind(c.handler);
@@ -1003,7 +1047,8 @@ function uplinkDefaultConfig() {
       { enabled: 1, source: 'Hum',   out: 'Hum',   type: 'string', default: '', node: 'n1' },
       { enabled: 1, source: 'ILL',   out: 'ILL',   type: 'string', default: '', node: 'n1' },
       { enabled: 1, source: 'SMOKE', out: 'SMOKE', type: 'string', default: '', node: 'n1' },
-      { enabled: 1, source: 'motor', out: 'motor', type: 'string', default: '', node: 'n2' }
+      { enabled: 1, source: 'motor', out: 'motor', type: 'string', default: '', node: 'n2' },
+      { enabled: 1, source: 'buzzer', out: 'buzzer', type: 'string', default: '', node: 'n1' }
     ]
   };
 }
@@ -1135,11 +1180,183 @@ function uplinkBuildFiles(cfg) {
   };
 }
 
+/* =====================================================================
+ * 2.7 节点上报字段（2026-12-17）
+ *   cfg = { enabled, fields:[
+ *             { name, source(buzzer|custom), node(n1|n2|any), type(string|number),
+ *               handler, default, enabled } ] }
+ *   source=buzzer → 固件读 Buzzer_IsOn()（内置，无需手填）
+ *   source=custom → 调 User/node_report_actions.c 里的手写 handler 取当前值
+ *   生成 User/node_report.json / node_report_gen.h/.c / node_report_actions.c（只首次建）。
+ * ===================================================================== */
+const NRPT_SOURCES = ['buzzer', 'custom'];
+
+function nrptDefaultConfig() {
+  return {
+    enabled: 1,
+    fields: [
+      { name: 'buzzer', source: 'buzzer', node: 'n1', type: 'string', handler: '', default: '0', enabled: 0 },
+      { name: 'custom1', source: 'custom', node: 'n1', type: 'string', handler: 'NodeReport_custom1', default: '--', enabled: 1 }
+    ]
+  };
+}
+
+function nrptNormalizeConfig(raw) {
+  const def = nrptDefaultConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const out = { enabled: raw.enabled ? 1 : 0, fields: [] };
+  let list = [];
+  if (Array.isArray(raw.fields)) list = raw.fields;
+  else if (raw.fields && typeof raw.fields === 'object' && !Array.isArray(raw.fields)) {
+    list = Object.keys(raw.fields).map(k => Object.assign({ name: k }, raw.fields[k] || {}));
+  }
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    out.fields.push({
+      name: String(it.name || ''),
+      source: NRPT_SOURCES.indexOf(String(it.source || '')) >= 0 ? String(it.source) : 'custom',
+      node: UPLINK_NODES.indexOf(String(it.node || '')) >= 0 ? String(it.node) : 'any',
+      type: UPLINK_TYPES.indexOf(String(it.type || '')) >= 0 ? String(it.type) : 'string',
+      handler: String(it.handler || ''),
+      default: String(it.default != null ? it.default : '--'),
+      enabled: it.enabled ? 1 : 0
+    });
+  }
+  return out.fields.length ? out : def;
+}
+
+function nrptValidateConfig(cfg) {
+  const errors = [], warnings = [];
+  if (!cfg || typeof cfg !== 'object') return { errors: ['节点上报配置为空'], warnings };
+  if (!Array.isArray(cfg.fields) || !cfg.fields.length) errors.push('至少保留一条节点上报字段');
+  else if (cfg.fields.length > 16) errors.push('节点上报字段最多 16 条');
+  const names = {};
+  for (let i = 0; i < (cfg.fields || []).length; i++) {
+    const f = cfg.fields[i] || {};
+    const label = '第 ' + (i + 1) + ' 条上报字段';
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,31}$/.test(String(f.name || ''))) errors.push(label + '字段名非法（字母开头，字母/数字/_.-，≤32）');
+    if (names[f.name]) errors.push('字段名重复：' + f.name);
+    names[f.name] = true;
+    if (!NRPT_SOURCES.includes(String(f.source))) errors.push(label + '来源只能是 buzzer / custom');
+    if (!UPLINK_NODES.includes(String(f.node))) errors.push(label + '节点只能是 any / n1 / n2 / gw');
+    if (f.type === 'number' && String(f.default || '') !== '' &&
+        !/^-?[0-9]+([.][0-9]+)?$/.test(String(f.default || ''))) errors.push(label + 'number 类型的默认值必须是数字');
+    if (!jsonScalarSafe(String(f.default || ''), 23)) errors.push(label + '默认值非法');
+    if (f.source === 'custom' && !dlIsIdent(String(f.handler || ''))) errors.push(label + '手写 handler 函数名非法：' + f.handler);
+  }
+  if (cfg.enabled && !cfg.fields.some(f => f.enabled)) warnings.push('节点上报已启用，但没有启用的字段');
+  if (cfg.fields.some(f => f.node === 'gw')) warnings.push('node=gw 目前没有纳入节点上报（节点上报只在 NODE1/NODE2 里执行），该字段不会出现在上行帧');
+  return { errors, warnings };
+}
+
+function nrptBuildFiles(cfg) {
+  const fields = cfg.fields || [];
+  const h = [];
+  h.push('/* AUTO-GENERATED by tools/config_editor (User/node_report.json) - do not edit by hand.');
+  h.push(' * 修改配置后用 VET6 配置生成器「保存并生成节点上报」重写本文件。 */');
+  h.push('#ifndef __NODE_REPORT_GEN_H');
+  h.push('#define __NODE_REPORT_GEN_H');
+  h.push('');
+  h.push('#include <stdint.h>');
+  h.push('#include <stdbool.h>');
+  h.push('#include <stddef.h>');   /* NULL（Generated node_report_gen.c 的表里用） */
+  h.push('');
+  h.push('/* 生成配置 */');
+  h.push('#define NODE_RPT_ENABLED          ' + (cfg.enabled ? 1 : 0));
+  h.push('#define NODE_RPT_SRC_BUZZER      0U');
+  h.push('#define NODE_RPT_SRC_CUSTOM      1U');
+  h.push('#define NODE_RPT_NODE_ANY        0U');
+  h.push('#define NODE_RPT_NODE_N1         1U');
+  h.push('#define NODE_RPT_NODE_N2         2U');
+  h.push('#define NODE_RPT_TYPE_STRING     0U');
+  h.push('#define NODE_RPT_TYPE_NUMBER     1U');
+  h.push('');
+  h.push('typedef bool (*node_rpt_handler_t)(char *out, uint16_t cap);');
+  h.push('');
+  h.push('typedef struct');
+  h.push('{');
+  h.push('    const char *name;');
+  h.push('    uint8_t source;       /* NODE_RPT_SRC_* */');
+  h.push('    uint8_t node;         /* NODE_RPT_NODE_* */');
+  h.push('    uint8_t type;         /* NODE_RPT_TYPE_* */');
+  h.push('    uint8_t enabled;');
+  h.push('    const char *default_value;');
+  h.push('    node_rpt_handler_t handler;  /* source=custom 时非空 */');
+  h.push('} node_rpt_field_t;');
+  h.push('');
+  h.push('extern const node_rpt_field_t g_node_rpt_fields[];');
+  h.push('extern const uint8_t g_node_rpt_count;');
+  h.push('');
+  h.push('/* 手写 handler 声明（实现放 User/node_report_actions.c） */');
+  for (const f of fields) {
+    if (f.source === 'custom' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(f.handler || ''))) {
+      h.push('bool ' + f.handler + '(char *out, uint16_t cap);');
+    }
+  }
+  h.push('');
+  h.push('#endif /* __NODE_REPORT_GEN_H */');
+  h.push('');
+
+  const c = [];
+  c.push('/* AUTO-GENERATED by tools/config_editor (User/node_report.json) - do not edit by hand. */');
+  c.push('#include "node_report_gen.h"');
+  c.push('#include "node_report.h"');
+  c.push('');
+  c.push('const node_rpt_field_t g_node_rpt_fields[] =');
+  c.push('{');
+  if (!fields.length) c.push('    { "", NODE_RPT_SRC_CUSTOM, NODE_RPT_NODE_ANY, NODE_RPT_TYPE_STRING, 0, "", NULL },');
+  for (const f of fields) {
+    const src = f.source === 'buzzer' ? 'NODE_RPT_SRC_BUZZER' : 'NODE_RPT_SRC_CUSTOM';
+    const node = f.node === 'n1' ? 'NODE_RPT_NODE_N1' : (f.node === 'n2' ? 'NODE_RPT_NODE_N2' : 'NODE_RPT_NODE_ANY');
+    const ty = f.type === 'number' ? 'NODE_RPT_TYPE_NUMBER' : 'NODE_RPT_TYPE_STRING';
+    c.push('    { ' + dlCStr(f.name) + ', ' + src + ', ' + node + ', ' + ty + ', ' +
+      (f.enabled ? 1 : 0) + ', ' + dlCStr(f.default) + ', ' +
+      (f.source === 'custom' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(f.handler || '')) ? f.handler : 'NULL') + ' },');
+  }
+  c.push('};');
+  c.push('');
+  c.push('const uint8_t g_node_rpt_count = (uint8_t)(sizeof(g_node_rpt_fields) / sizeof(g_node_rpt_fields[0]));');
+  c.push('');
+
+  /* actions.c：只在不存在时创建（页面/服务端各自保证不覆盖） */
+  const a = [];
+  a.push('/* 手写节点上报字段的取值函数（生成器不会覆盖已有内容）。');
+  a.push(' *');
+  a.push(' * source=custom 的字段在这里实现：把当前值写进 out，返回 true；');
+  a.push(' * 取不到值返回 false，固件会用字段的 default 值。');
+  a.push(' *');
+  a.push(' * 例：bool NodeReport_custom1(char *out, uint16_t cap)');
+  a.push(' *     { snprintf(out, cap, "%s", "42"); return true; }');
+  a.push(' * 注意：本文件只在不存在时创建；之后生成器不会覆盖它。 */');
+  a.push('#include "node_report_gen.h"');
+  a.push('#include <stdio.h>');
+  a.push('');
+  for (const f of fields) {
+    if (f.source === 'custom' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(f.handler || ''))) {
+      a.push('bool ' + f.handler + '(char *out, uint16_t cap)');
+      a.push('{');
+      a.push('    (void)cap;');
+      a.push('    snprintf(out, cap, "TODO");');
+      a.push('    return false;   /* TODO: 手填实际取值；返回 false 时用配置里的默认值 */');
+      a.push('}');
+      a.push('');
+    }
+  }
+
+  return {
+    'node_report.json': JSON.stringify(cfg, null, 2) + '\n',
+    'node_report_gen.h': h.join('\n'),
+    'node_report_gen.c': c.join('\n'),
+    'node_report_actions.c': a.join('\n')
+  };
+}
+
 /* 给 Node 端测试用（浏览器里无影响） */
 if (typeof globalThis !== 'undefined') {
   globalThis.__cfgTool = { SCHEMA, FIELDS, FIELD_BY_KEY, defaultValues, fmtField, parseHeader, validateState, buildPs, buildBat, utf16leBase64, applyToHeaderText, fmtStamp,
     dlDefaultConfig, dlCopyConfig, dlNormalizeConfig, dlValidateConfig, dlBuildFiles, dlIdentUpper, dlCStr, dlDefaultTargetOf,
-    uplinkDefaultConfig, uplinkNormalizeConfig, uplinkValidateConfig, uplinkBuildFiles, uplinkTypeCode, uplinkNodeCode };
+    uplinkDefaultConfig, uplinkNormalizeConfig, uplinkValidateConfig, uplinkBuildFiles, uplinkTypeCode, uplinkNodeCode,
+    nrptDefaultConfig, nrptNormalizeConfig, nrptValidateConfig, nrptBuildFiles };
 }
 
 /* =====================================================================
@@ -1159,6 +1376,7 @@ if (typeof document !== 'undefined') {
       dirName: '',
       dlConfig: dlDefaultConfig(),   /* 自定义下行 JSON 协议配置（生成 User/dl_gen.h/.c） */
       uplinkConfig: uplinkDefaultConfig(),  /* 自定义上行 JSON 数据配置（生成 User/uplink_gen.h/.c） */
+      nrptConfig: nrptDefaultConfig(),      /* 节点上报字段（生成 User/node_report_gen.h/.c） */
     };
 
     const $ = id => document.getElementById(id);
@@ -1669,6 +1887,125 @@ if (typeof document !== 'undefined') {
     }
     $('ulSaveBtn').addEventListener('click', ulSaveUplink);
 
+    /* ---------- 节点上报字段表单 ---------- */
+    const nrptLSKey = 'vet6_nrpt_editor_v1';
+    const nrptRowsEl = $('nrptRows');
+    function nrptSaveLocal() {
+      try { localStorage.setItem(nrptLSKey, JSON.stringify(state.nrptConfig)); } catch (e) { /* ignore */ }
+    }
+    function nrptShowValidation() {
+      const v = nrptValidateConfig(state.nrptConfig);
+      let html = '';
+      for (const e of v.errors) html += '<div class="msg error">✖ ' + esc(e) + '</div>';
+      for (const w of v.warnings) html += '<div class="msg warn">⚠ ' + esc(w) + '</div>';
+      $('nrptMsgs').innerHTML = html;
+      const n = state.nrptConfig.fields.filter(f => f.enabled).length;
+      $('nrptHint').textContent = v.errors.length ? ('有 ' + v.errors.length + ' 项错误，先修正') :
+        ((state.nrptConfig.enabled ? '已启用' : '未启用') + '，共 ' + n + ' 条启用字段');
+      $('nrptSaveBtn').disabled = v.errors.length > 0;
+    }
+    function nrptRender() {
+      const cfg = state.nrptConfig;
+      $('nrptEnabled').checked = !!cfg.enabled;
+      let rows = '';
+      for (let i = 0; i < cfg.fields.length; i++) {
+        const f = cfg.fields[i];
+        const en = f.enabled ? ' selected' : '';
+        const dis = f.enabled ? '' : ' selected';
+        const srcOpts = NRPT_SOURCES.map(s => '<option value="' + s + '"' + (f.source === s ? ' selected' : '') + '>' + s + '</option>').join('');
+        const nodeOpts = UPLINK_NODES.map(n => '<option value="' + n + '"' + (f.node === n ? ' selected' : '') + '>' + n + '</option>').join('');
+        const tyString = f.type === 'string' ? ' selected' : '';
+        const tyNumber = f.type === 'number' ? ' selected' : '';
+        rows += '<tr data-nrpt-i="' + i + '">' +
+          '<td><input class="inp num" data-nrk="name" list="nrptLstName" value="' + esc(f.name) + '" style="min-width:86px" spellcheck="false"></td>' +
+          '<td><select class="inp" data-nrk="source">' + srcOpts + '</select></td>' +
+          '<td><select class="inp" data-nrk="node">' + nodeOpts + '</select></td>' +
+          '<td><select class="inp" data-nrk="type"><option value="string"' + tyString + '>string</option><option value="number"' + tyNumber + '>number</option></select></td>' +
+          '<td><input class="inp num" data-nrk="handler" list="nrptLstHandler" value="' + esc(f.handler) + '" placeholder="custom 时填" style="min-width:132px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-nrk="default" value="' + esc(f.default) + '" style="min-width:60px" spellcheck="false"></td>' +
+          '<td><select class="inp" data-nrk="enabled"><option value="1"' + en + '>1</option><option value="0"' + dis + '>0</option></select></td>' +
+          '<td><button type="button" class="ghost nrpt-del">删除</button></td>' +
+          '</tr>';
+      }
+      nrptRowsEl.innerHTML = '<table class="diff"><thead><tr><th>字段名</th><th>来源</th><th>节点</th><th>类型</th><th>handler(手写)</th><th>默认值</th><th>启用</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      nrptShowValidation();
+    }
+    $('nrptEnabled').addEventListener('change', () => {
+      state.nrptConfig.enabled = $('nrptEnabled').checked ? 1 : 0;
+      nrptSaveLocal(); nrptShowValidation();
+    });
+    nrptRowsEl.addEventListener('input', ev => {
+      const el = ev.target.closest('input[data-nrk],select[data-nrk]');
+      if (!el) return;
+      const tr = el.closest('tr[data-nrpt-i]');
+      const i = Number(tr && tr.dataset.nrptI);
+      const f = state.nrptConfig.fields[i];
+      if (!f) return;
+      const key = el.dataset.nrk;
+      f[key] = (key === 'enabled') ? (Number(el.value) ? 1 : 0) : el.value.trim();
+      nrptSaveLocal(); nrptShowValidation();
+    });
+    nrptRowsEl.addEventListener('click', ev => {
+      const b = ev.target.closest('.nrpt-del');
+      if (!b) return;
+      const tr = b.closest('tr[data-nrpt-i]');
+      const i = Number(tr && tr.dataset.nrptI);
+      if (!Number.isInteger(i)) return;
+      state.nrptConfig.fields.splice(i, 1);
+      nrptRender(); nrptSaveLocal();
+    });
+    $('nrptAddBtn').addEventListener('click', () => {
+      state.nrptConfig.fields.push({ name: 'custom' + (state.nrptConfig.fields.length + 1), source: 'custom', node: 'n1', type: 'string', handler: 'NodeReport_custom' + (state.nrptConfig.fields.length + 1), default: '--', enabled: 1 });
+      nrptRender(); nrptSaveLocal();
+    });
+    $('nrptResetBtn').addEventListener('click', () => {
+      state.nrptConfig = nrptDefaultConfig();
+      nrptRender(); nrptSaveLocal();
+    });
+    async function nrptSave() {
+      const v = nrptValidateConfig(state.nrptConfig);
+      if (v.errors.length) { nrptShowValidation(); return; }
+      const files = nrptBuildFiles(state.nrptConfig);
+      $('nrptSaveBtn').disabled = true;
+      $('nrptResult').innerHTML = '<div class="msg warn">⏳ 正在生成并写入 node_report.json / node_report_gen.h/.c / node_report_actions.c…</div>';
+      try {
+        if (HTTP_MODE) {
+          const wr = await fetch('/api/nrptwrite', {
+            method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify({ files: files })
+          });
+          const wt = await wr.text();
+          let j = null; try { j = JSON.parse(wt); } catch (e) {}
+          if (!wr.ok || !j || !j.ok) throw new Error((j && j.error) ? j.error : ('HTTP ' + wr.status + ' ' + wt.slice(0, 200)));
+          $('nrptResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc((j.written || []).join('、')) + '</code>' +
+            ((j.skipped && j.skipped.length) ? '<br>已存在、未覆盖：<code>' + esc(j.skipped.join('、')) + '</code>' : '') +
+            (j.backups && j.backups.length ? '<br>备份：<code>' + esc(j.backups.join('、')) + '</code>' : '') +
+            '<br>下一步：回 Keil Rebuild 并烧录节点；网关上行字段表加同名映射，网页加同名数据卡片。</div>';
+        } else {
+          if (!state.dirHandles || !state.dirHandles.user) throw new Error('先点「打开 比赛工程 文件夹」连接 User 目录');
+          const written = [], skipped = [];
+          for (const name of Object.keys(files)) {
+            if (name === 'node_report_actions.c') {
+              try { await state.dirHandles.user.getFileHandle(name); skipped.push(name); continue; } catch (e) {}
+            }
+            const fh = await state.dirHandles.user.getFileHandle(name, { create: true });
+            const w = await fh.createWritable(); await w.write(files[name]); await w.close();
+            written.push(name);
+          }
+          $('nrptResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc(written.join('、')) + '</code>' +
+            (skipped.length ? '<br>已存在、未覆盖：<code>' + esc(skipped.join('、')) + '</code>' : '') +
+            '<br>下一步：回 Keil Rebuild 并烧录节点。</div>';
+        }
+        nrptSaveLocal();
+      } catch (e) {
+        $('nrptResult').innerHTML = '<div class="msg error">✖ 保存失败：' + esc(e && e.message ? e.message : String(e)) + '</div>';
+      } finally {
+        $('nrptSaveBtn').disabled = false;
+        nrptShowValidation();
+      }
+    }
+    $('nrptSaveBtn').addEventListener('click', nrptSave);
+
     /* ---------- 读取当前头文件（只读备用；可多选 CompetitionConfig.h + board_config.h） ---------- */
     $('fileInput').addEventListener('change', async ev => {
       const files = ev.target.files ? Array.from(ev.target.files) : [];
@@ -1797,6 +2134,12 @@ if (typeof document !== 'undefined') {
       } catch (e) {
         state.uplinkConfig = uplinkDefaultConfig();
       }
+      try {
+        const fhN = await userDir.getFileHandle('node_report.json');
+        state.nrptConfig = nrptNormalizeConfig(JSON.parse(await (await fhN.getFile()).text()));
+      } catch (e) {
+        state.nrptConfig = nrptDefaultConfig();
+      }
       let msg = '✅ 已连接 <b>' + esc(state.dirName) + '</b> 文件夹：读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏（User\\CompetitionConfig.h + Config\\board_config.h）';
       if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '，沿用默认值）';
       const unk = pU.unknown.concat(pB.unknown);
@@ -1808,6 +2151,7 @@ if (typeof document !== 'undefined') {
       refresh();
       dlRender();
       ulRender();
+      nrptRender();
     }
 
     btnOpenDir.addEventListener('click', async () => {
@@ -1928,6 +2272,10 @@ if (typeof document !== 'undefined') {
           const ur = await fetch('/api/uplinkcfg', { cache: 'no-store' });
           if (ur.ok) state.uplinkConfig = uplinkNormalizeConfig(JSON.parse(await ur.text()));
         } catch (e) { /* 旧服务或还没生成 uplink_custom.json 时保持当前/默认 */ }
+        try {
+          const nr = await fetch('/api/nrptcfg', { cache: 'no-store' });
+          if (nr.ok) state.nrptConfig = nrptNormalizeConfig(JSON.parse(await nr.text()));
+        } catch (e) { /* 旧服务或还没生成 node_report.json 时保持当前/默认 */ }
         const unknown = parsed.user.unknown.concat(parsed.board.unknown);
         let msg = '✅ 本地服务已连接：<code>' + esc(paths.join('  +  ') || 'User\\CompetitionConfig.h + Config\\board_config.h') + '</code>　已读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏';
         if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '）';
@@ -1937,6 +2285,7 @@ if (typeof document !== 'undefined') {
         refresh();
         dlRender();
         ulRender();
+        nrptRender();
       } catch (e) {
         dirStatus.innerHTML = '⚠ 本地服务连接失败：' + esc(e && e.message ? e.message : String(e)) + '（请确认「打开配置网页.bat」的黑窗口还开着）';
       }
@@ -2047,11 +2396,16 @@ if (typeof document !== 'undefined') {
       const sul = JSON.parse(localStorage.getItem(ulLSKey) || 'null');
       if (sul) state.uplinkConfig = uplinkNormalizeConfig(sul);
     } catch (e) { /* ignore */ }
+    try {
+      const snr = JSON.parse(localStorage.getItem(nrptLSKey) || 'null');
+      if (snr) state.nrptConfig = nrptNormalizeConfig(snr);
+    } catch (e) { /* ignore */ }
 
     syncInputs();
     refresh();
     dlRender();
     ulRender();
+    nrptRender();
     if (HTTP_MODE) {
       /* 本地服务模式：自动连接，隐藏「打开 比赛工程 文件夹」按钮，改说明文字 */
       btnOpenDir.style.display = 'none';

@@ -44,6 +44,14 @@ window.UPLINK_WEB_CONFIG = {
       "type": "string",
       "default": "",
       "node": "n2"
+    },
+    {
+      "enabled": 1,
+      "source": "buzzer",
+      "out": "buzzer",
+      "type": "string",
+      "default": "",
+      "node": "n1"
     }
   ]
 };

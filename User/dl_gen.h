@@ -19,9 +19,9 @@
 
 /* 每个内置命令的默认目标；空串 = 继承 DL_DEFAULT_TARGET */
 #define DL_CMD_BUZZER_DEF_TARGET      "n1"
-#define DL_CMD_LED_DEF_TARGET      "gw"
+#define DL_CMD_LED_DEF_TARGET      ""
 #define DL_CMD_COM0_DEF_TARGET      ""
-#define DL_CMD_MOTOR_DEF_TARGET      "n2"
+#define DL_CMD_MOTOR_DEF_TARGET      ""
 
 /* 预设值（手写 handler 可直接引用；值均为字符串，数字用 atoi/strtoul 转） */
 #define DL_BUZZER_PRESET_ON "1"

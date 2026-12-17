@@ -24,7 +24,7 @@ window.DL_WEB_CONFIG = {
     {
       "name": "led",
       "handler": "DlCmd_led",
-      "defaultTarget": "gw",
+      "defaultTarget": "",
       "values": [
         "0",
         "25",
@@ -47,7 +47,7 @@ window.DL_WEB_CONFIG = {
     {
       "name": "motor",
       "handler": "DlCmd_motor",
-      "defaultTarget": "n2",
+      "defaultTarget": "",
       "values": [
         "-1",
         "0",

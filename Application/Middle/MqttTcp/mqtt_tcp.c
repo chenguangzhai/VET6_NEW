@@ -35,6 +35,8 @@
                                            由 PINGREQ/PINGRESP 保证，别用短超时把空闲误判成断线 */
 #define MQTT_TCP_RETRY_MS       5000U   /* CONNECT/SUBACK 超时重试间隔 */
 #define MQTT_TCP_RETRY_MAX      3U      /* 连续重试上限，之后回 IDLE */
+#define MQTT_TCP_RX_STALE_MS    600U    /* 半包拆帧超时：一次丢字节后不让 rx_phase 永远卡死 */
+#define MQTT_TCP_RESUB_MS       20000U  /* READY 后周期重订阅：修复平台侧静默丢订阅 */
 #define MQTT_TCP_FRAME_MAX      512U    /* 单帧上限，与 ESP12_FRAME_MAX 对齐 */
 #define MQTT_TCP_PKT_ID         0x0001U /* SUBSCRIBE 包 ID */
 
@@ -63,6 +65,8 @@ static struct
     uint32_t t_step;        /* 本步基准（超时/重试） */
     uint32_t t_ping;        /* 上次 PING 时刻 */
     uint32_t t_last;        /* 上次收到服务端报文时刻 */
+    uint32_t t_rx;          /* 上次收到串口字节时刻（半包超时用） */
+    uint32_t t_sub;         /* 上次发送 SUBSCRIBE 时刻（READY 周期重订阅） */
     uint8_t  retry;         /* 本步已重试次数 */
 
     /* 收包拆帧：固定头 + 1 字节剩余长度 + body */
@@ -278,6 +282,8 @@ static void mqtt_dispatch(void)
             printf("[MQTT] CONNACK ok\r\n");
             s_mq.st = MQTT_TCP_SUBSCRIBE;
             s_mq.t_step = Board_Millis();
+            s_mq.t_ping = Board_Millis();
+            s_mq.t_sub = Board_Millis();
             s_mq.retry = 0U;
             (void)mqtt_do_subscribe();
         }
@@ -292,10 +298,16 @@ static void mqtt_dispatch(void)
 
     if (type == MQTT_TCP_T_SUBACK)
     {
+        if ((n < 3U) || (body[2] != 0U))
+        {
+            printf("[MQTT] SUBACK reject rc=0x%02X\r\n",
+                   (n >= 3U) ? (unsigned)body[2] : 0x80U);
+            s_mq.st = MQTT_TCP_IDLE;
+            s_mq.t_step = Board_Millis();
+            return;
+        }
         printf("[MQTT] SUBACK ok\r\n");
         s_mq.st = MQTT_TCP_READY;
-        s_mq.t_step = Board_Millis();
-        s_mq.t_ping = Board_Millis();
         s_mq.retry = 0U;
         return;
     }
@@ -408,6 +420,8 @@ void MqttTcp_Init(void)
     s_mq.t_step = Board_Millis();
     s_mq.t_ping = s_mq.t_step;
     s_mq.t_last = s_mq.t_step;
+    s_mq.t_rx   = s_mq.t_step;
+    s_mq.t_sub  = s_mq.t_step;
     printf("[MQTT] init host=%s:%s\r\n", CELL_MQTT_HOST, CELL_MQTT_PORT);
 }
 
@@ -430,6 +444,15 @@ void MqttTcp_Task(void)
             printf("[MQTT] wifi lost, reset\r\n");
         }
         return;
+    }
+
+    /* 半包拆帧兜底：串口偶发丢字节/残字节后，不要永远等一帧凑齐 */
+    if ((s_mq.rx_phase != 0U) && Timer_Timeout(&s_mq.t_rx, MQTT_TCP_RX_STALE_MS))
+    {
+        s_mq.rx_phase = 0U;
+        s_mq.rx_len = 0U;
+        s_mq.rx_need = 0U;
+        printf("[MQTT] rx partial timeout, reset parser\r\n");
     }
 
     switch (s_mq.st)
@@ -484,6 +507,14 @@ void MqttTcp_Task(void)
             break;
 
         case MQTT_TCP_READY:
+            /* 周期重订阅：平台/链路静默丢订阅时自动恢复，不用重启网关 */
+            if (Timer_Expired(&s_mq.t_sub, MQTT_TCP_RESUB_MS) != 0U)
+            {
+                if (mqtt_do_subscribe())
+                {
+                    printf("[MQTT] resubscribe\r\n");
+                }
+            }
             if (Timer_Expired(&s_mq.t_ping, MQTT_TCP_PING_MS) != 0U)
             {
                 s_pkt[0] = MQTT_TCP_T_PINGREQ;
@@ -573,6 +604,7 @@ void MqttTcp_OnRx(const uint8_t *data, uint16_t len)
     {
         return;
     }
+    s_mq.t_rx = Board_Millis();
     for (i = 0U; i < len; i++)
     {
         mqtt_rx_byte(data[i]);

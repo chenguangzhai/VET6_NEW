@@ -9,6 +9,7 @@ const uplink_field_t g_uplink_fields[] =
     { "ILL", "ILL", "", 0, 1, 1 },
     { "SMOKE", "SMOKE", "", 0, 1, 1 },
     { "motor", "motor", "", 0, 2, 1 },
+    { "buzzer", "buzzer", "", 0, 1, 1 },
 };
 
 const uint8_t g_uplink_count = (uint8_t)(sizeof(g_uplink_fields) / sizeof(g_uplink_fields[0]));

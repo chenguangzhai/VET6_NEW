@@ -20,6 +20,14 @@ void Buzzer_Off(void);
 void Buzzer_Toggle(void);
 
 /**
+  * 函    数：保持蜂鸣器常响，直到显式 Buzzer_Off()/Buzzer_Init()
+  * 参    数：无
+  * 返 回 值：无
+  * 注    意：会清掉 Buzzer_Beep() 的非阻塞节拍状态，避免定时到点后自动停。
+  */
+void Buzzer_Hold(void);
+
+/**
   * 函    数：非阻塞蜂鸣 N 声
   * 参    数：on_ms 响的毫秒；off_ms 停的毫秒；times 响几次
   * 返 回 值：无
@@ -27,5 +35,13 @@ void Buzzer_Toggle(void);
   */
 void Buzzer_Beep(uint16_t on_ms, uint16_t off_ms, uint8_t times);
 void Buzzer_Task(void);
+
+/**
+  * 函    数：读取蜂鸣器当前是否在响（给节点状态上报用）
+  * 返 回 值：true = 正在响；false = 停
+  * 注    意：这是软件维护的状态，不用回读引脚；未初始化时恒为 false。
+  *           Buzzer_On/Off/Toggle/Beep/Task 都会同步更新它。
+  */
+bool Buzzer_IsOn(void);
 
 #endif /* __BUZZER_H */

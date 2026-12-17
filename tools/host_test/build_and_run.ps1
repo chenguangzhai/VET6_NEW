@@ -19,8 +19,10 @@ $uartDir = Join-Path $proj 'Application\BSP\UART'
 $mqttDir = Join-Path $proj 'Application\Middle\MqttTcp'
 $radioLinkDir = Join-Path $proj 'Application\BSP\RadioLink'
 $downlinkDir = Join-Path $proj 'Application\Middle\Downlink'
+$nodeReportDir = Join-Path $proj 'Application\Middle\NodeReport'
+$buzzerDir = Join-Path $proj 'Application\BSP\Buzzer'
 $cjsonDir = Join-Path $proj 'ThirdParty\cJSON'
-$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$mqttDir", "-I$radioLinkDir", "-I$downlinkDir", "-I$cjsonDir")
+$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$mqttDir", "-I$radioLinkDir", "-I$downlinkDir", "-I$nodeReportDir", "-I$buzzerDir", "-I$cjsonDir")
 $cflags = @('-std=c11','-O1','-g','-Wall')
 
 function Compile-One([string]$src, [string]$name, [string[]]$extra = @()) {
@@ -43,6 +45,8 @@ $mqtt = Compile-One (Join-Path $proj 'Application\Middle\MqttTcp\mqtt_tcp.c') 'm
 $dlcustom = Compile-One (Join-Path $proj 'Application\Middle\Downlink\dl_custom.c') 'dl_custom.o'
 $dlgen = Compile-One (Join-Path $proj 'User\dl_gen.c') 'dl_gen.o'
 $dlactions = Compile-One (Join-Path $proj 'User\dl_actions.c') 'dl_actions.o'
+$nodereport = Compile-One (Join-Path $proj 'Application\Middle\NodeReport\node_report.c') 'node_report.o' @('-DBOARD_HAS_BUZZER=1')
+$nrptgen = Compile-One (Join-Path $proj 'User\node_report_gen.c') 'node_report_gen.o'
 
 $allPass = $true
 foreach ($suite in @(
@@ -53,7 +57,8 @@ foreach ($suite in @(
     @{ Name='test_cloud_payload_mode2'; Src='tests\test_cloud_payload.c'; Objs=@($cloud2,$uplink,$uplinkGen,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=2') },
     @{ Name='test_mqtt_tcp'; Src='tests\test_mqtt_tcp.c'; Objs=@($mqtt,$stub); Defines=@() },
     @{ Name='test_json_cmd'; Src='tests\test_json_cmd.c'; Objs=@($json,$cjson,$cloud,$stub); Defines=@() },
-    @{ Name='test_dl_custom'; Src='tests\test_dl_custom.c'; Objs=@($dlcustom,$dlgen,$dlactions,$json,$cjson,$stub); Defines=@() }
+    @{ Name='test_dl_custom'; Src='tests\test_dl_custom.c'; Objs=@($dlcustom,$dlgen,$dlactions,$json,$cjson,$stub); Defines=@() },
+    @{ Name='test_node_report'; Src='tests\test_node_report.c'; Objs=@($nodereport,$json,$cjson,$stub); Defines=@() }
 )) {
     $o = Compile-One (Join-Path $here $suite.Src) ($suite.Name + '.o') $suite.Defines
     $exe = Join-Path $bin ($suite.Name + '.exe')

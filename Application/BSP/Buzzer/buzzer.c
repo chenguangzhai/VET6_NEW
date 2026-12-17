@@ -11,6 +11,17 @@
 #include "board.h"          /* Board_GPIO_WritePin / Toggle + Millis + Timer */
 
 static uint8_t s_inited;
+static uint8_t s_on;        /* 软件状态：1 = 当前在响（给 Buzzer_IsOn 用） */
+
+/* 非阻塞蜂鸣状态：次数 + 当前阶段 + 阶段起点 */
+static struct
+{
+  uint8_t  left;        /* 还剩几声 */
+  uint8_t  phase;       /* 0=闲 1=响 2=停 */
+  uint32_t t0;
+  uint16_t on_ms;
+  uint16_t off_ms;
+} s_beep;
 
 /**
   * 函    数：把蜂鸣器置为空闲电平（不响）
@@ -22,6 +33,7 @@ static uint8_t s_inited;
 void Buzzer_Init(void)
 {
   Board_GPIO_WritePin(BEEP, false);   /* false = 不响（具体电平由表里的极性决定） */
+  s_on = 0U;
   s_inited = 1U;
 }
 
@@ -35,6 +47,7 @@ void Buzzer_On(void)
 {
   if (s_inited == 0U) { return; }
   Board_GPIO_WritePin(BEEP, true);
+  s_on = 1U;
 }
 
 /**
@@ -46,7 +59,10 @@ void Buzzer_On(void)
 void Buzzer_Off(void)
 {
   if (s_inited == 0U) { return; }
+  s_beep.phase = 0U;
+  s_beep.left  = 0U;
   Board_GPIO_WritePin(BEEP, false);
+  s_on = 0U;
 }
 
 /**
@@ -58,18 +74,23 @@ void Buzzer_Off(void)
 void Buzzer_Toggle(void)
 {
   if (s_inited == 0U) { return; }
+  s_beep.phase = 0U;
+  s_beep.left  = 0U;
   Board_GPIO_Toggle(BEEP);
+  s_on = (s_on == 0U) ? 1U : 0U;
 }
 
-/* 非阻塞蜂鸣状态：次数 + 当前阶段 + 阶段起点 */
-static struct
+/**
+  * 函    数：保持蜂鸣器常响（清掉自动 Beep 节拍）
+  */
+void Buzzer_Hold(void)
 {
-  uint8_t  left;        /* 还剩几声 */
-  uint8_t  phase;       /* 0=闲 1=响 2=停 */
-  uint32_t t0;
-  uint16_t on_ms;
-  uint16_t off_ms;
-} s_beep;
+  if (s_inited == 0U) { return; }
+  s_beep.phase = 0U;
+  s_beep.left  = 0U;
+  Board_GPIO_WritePin(BEEP, true);
+  s_on = 1U;
+}
 
 /**
   * 函    数：启动非阻塞蜂鸣 N 声
@@ -87,6 +108,14 @@ void Buzzer_Beep(uint16_t on_ms, uint16_t off_ms, uint8_t times)
   s_beep.t0     = Board_Millis();
   s_beep.phase  = 1U;
   Buzzer_On();
+}
+
+/**
+  * 函    数：读取蜂鸣器当前是否在响
+  */
+bool Buzzer_IsOn(void)
+{
+  return (s_on != 0U);
 }
 
 /**
@@ -118,11 +147,11 @@ void Buzzer_Task(void)
     if (s_beep.left > 1U)
     {
       s_beep.left--;
-      s_beep.phase = 1U;
-      s_beep.t0 = Board_Millis();
-      Buzzer_On();
-    }
-    else
+    s_beep.phase = 1U;
+    s_beep.t0 = Board_Millis();
+    Buzzer_On();
+  }
+  else
     {
       s_beep.phase = 0U;   /* 全部播完 */
     }

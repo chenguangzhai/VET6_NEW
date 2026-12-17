@@ -22,6 +22,7 @@ $headerPath = Join-Path $projRoot 'User\CompetitionConfig.h'
 $boardPath  = Join-Path $projRoot 'Config\board_config.h'
 $dlJsonPath = Join-Path $projRoot 'User\dl_custom.json'
 $uplinkJsonPath = Join-Path $projRoot 'User\uplink_custom.json'
+$nrptJsonPath = Join-Path $projRoot 'User\node_report.json'
 $pagePath   = Join-Path $scriptDir 'index.html'
 $enc        = New-Object System.Text.UTF8Encoding($false)
 $iso        = [System.Text.Encoding]::GetEncoding(28591)
@@ -286,6 +287,57 @@ try {
                         elseif ($name -eq 'uplink_gen.c' -and $text -notmatch 'g_uplink_fields') { throw 'bad uplink_gen.c' }
                         elseif ($name -eq 'uplink_web_config.js' -and $text -notmatch 'UPLINK_WEB_CONFIG') { throw 'bad uplink_web_config.js' }
                         $target = Join-Path $projRoot ('User\' + $name)
+                        if (Test-Path -LiteralPath $target) {
+                            $orig = [System.IO.File]::ReadAllText($target, $enc)
+                            if ($orig -eq $text) { $skipped += $name; continue }
+                            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                            $bak = $target + '.bak-' + $stamp
+                            $k = 1
+                            while (Test-Path -LiteralPath $bak) { $bak = $target + '.bak-' + $stamp + '-' + $k; $k++ }
+                            Copy-Item -LiteralPath $target -Destination $bak -Force
+                            $backups += (Split-Path -Leaf $bak)
+                        }
+                        [System.IO.File]::WriteAllText($target, $text, $enc)
+                        if ([System.IO.File]::ReadAllText($target, $enc) -ne $text) { throw ('verify failed: ' + $name) }
+                        $written += $name
+                    }
+                    $rj = @{ ok = $true; written = $written; skipped = $skipped; backups = $backups } | ConvertTo-Json -Compress
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
+                }
+                catch {
+                    $rj = @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+                    Send-Response $stream 400 'Bad Request' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
+                }
+            }
+            elseif ($method -eq 'GET' -and $urlPath -eq '/api/nrptcfg') {
+                if (Test-Path -LiteralPath $nrptJsonPath) {
+                    $tb = [System.IO.File]::ReadAllBytes($nrptJsonPath)
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $tb $null
+                }
+                else {
+                    Send-Response $stream 404 'Not Found' 'text/plain; charset=utf-8' $enc.GetBytes('no node_report.json') $null
+                }
+            }
+            elseif ($method -eq 'POST' -and $urlPath -eq '/api/nrptwrite') {
+                try {
+                    $payload = $enc.GetString($bodyBytes) | ConvertFrom-Json
+                    if ($null -eq $payload.files) { throw 'missing files' }
+                    $allowed = @('node_report.json', 'node_report_gen.h', 'node_report_gen.c', 'node_report_actions.c')
+                    $written = @(); $skipped = @(); $backups = @()
+                    foreach ($prop in $payload.files.PSObject.Properties) {
+                        $name = [string]$prop.Name
+                        if ($allowed -notcontains $name) { throw ('not allowed: ' + $name) }
+                        $text = [string]$prop.Value
+                        if ($name -eq 'node_report.json') {
+                            $null = $text | ConvertFrom-Json
+                        }
+                        elseif ($name -eq 'node_report_gen.h' -and $text -notmatch '__NODE_REPORT_GEN_H') { throw 'bad node_report_gen.h' }
+                        elseif ($name -eq 'node_report_gen.c' -and $text -notmatch 'g_node_rpt_fields') { throw 'bad node_report_gen.c' }
+                        $target = Join-Path $projRoot ('User\' + $name)
+                        if ($name -eq 'node_report_actions.c' -and (Test-Path -LiteralPath $target)) {
+                            $skipped += $name
+                            continue
+                        }
                         if (Test-Path -LiteralPath $target) {
                             $orig = [System.IO.File]::ReadAllText($target, $enc)
                             if ($orig -eq $text) { $skipped += $name; continue }

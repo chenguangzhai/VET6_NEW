@@ -240,6 +240,19 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 90544/6772/472/30992、`CUSTOMUPLINK_MODE2_GATEWAY_WIFI` 91180/6880/472/30992，均 0 Error/0 Warning。
 **未上板**；切换 MODE=2 前先在配置页确认「启用自定义上行」，保存宏，Rebuild，烧录。
 
+**2026-12-17 20:xx 节点上报字段（蜂鸣器真实状态 / 自定义 handler）**：VET6 配置生成器新增「节点上报字段」区，
+保存 `User/node_report.json`，生成 `node_report_gen.h/.c` 与 `node_report_actions.c`（只在不存在时创建，已有手填文件不覆盖）。
+字段来源 `buzzer`=内置读 `Buzzer_IsOn()`（buzzer.c 新增，软件维护 On/Off/Toggle/Beep/Task 状态），
+`custom`=调用手填 handler 取当前值；字段表按 node=n1/n2/any 过滤。固件新
+`Application/Middle/NodeReport/node_report.{c,h}`：`NodeReport_Build()` 在 `Json_BuildSensor()`/`Json_BuildMotor()`
+生成的 JSON 上追加字段（不覆盖同名字段）后再 LoRa 上报；`role.c` 的 NODE1/NODE2 上报路径都接入。
+网关 `gw_store()` 不用改（buzzer 帧不含 motor，进 NODE1 槽）；`uplink_custom.json` 默认加一行
+`buzzer→buzzer`（node=n1），MODE2 也能上云。上行字段默认表加了 buzzer。网页加一张协议字段 `buzzer` 的数据卡片即可显示。
+默认 `User/node_report.json` 里 **buzzer 字段默认不启用（enabled=0）**，需要回传时在配置台把它的“启用”改成 1、保存生成、Rebuild 烧录。
+Keil（显式 `BOARD_HAS_BUZZER=1`）：`NODERPT_NODE1_BUZZ` 86860/6896/464/29752、
+`NODERPT_NODE2_BUZZ` 86144/6900/464/29064、`NODERPT_GATEWAY_WIFI_BUZZ` 90568/6772/472/30992，0/0；
+宿主新增 `test_node_report` 8/8。**未上板**；node-report 只在 NODE1/NODE2 执行，网关不需要重烧它（但上行映射要更新）。
+
 #### 5.3.1 自定义下行命令（2026-12-17）
 
 在旧官方属性数组之外，新增统一对象格式（旧格式仍兼容）：
@@ -257,8 +270,10 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 - `led`/`com0` 只有网关有，`target` 用 `gw`（或 `all`）；`motor` 用 `n2`（或 `all`）。
 - `buzzer`：`gw` 只响网关；`n1/n2` 转发 LoRa（JSON `{"cmd":"buzzer","value":"1","target":"n2"}`），
   两个节点都收到但按 `target` 只有匹配的节点（或 `all`）执行；`all` 网关自己也响并广播。
-  蜂鸣器在 PC9、高电平响；`"1"` 由 `Buzzer_Beep(10000,1000,1)` 响 **10 秒自动停**，防断网漏发 `"0"`；
-  `"0"` 立即停。三个固件都要 `BOARD_HAS_BUZZER=1`，否则只打印 `buzzer ignored (BOARD_HAS_BUZZER=0)`。
+  蜂鸣器在 PC9、高电平响；`"1"` 的持续时间由配置生成器里的 `onMs` 预设决定：
+  `onMs=10000`（默认）用 `Buzzer_Beep(10000,1000,1)` 响 **10 秒自动停**（防断网漏发 `"0"`）；
+  `onMs=null`（或留空）则常响，**直到收到 `"0"`** 才停；`"0"` 在任何模式下都立即停。
+  三个固件都要 `BOARD_HAS_BUZZER=1`，否则只打印 `buzzer ignored (BOARD_HAS_BUZZER=0)`。
 - `NODE1` 增加 `Role_OnLoRaRx()` 的蜂鸣器解析与 ZigBee 接收回调 `node1_zigbee_rx`；`NODE2` 的
   `Role_OnLoRaRx()` 在 motor 之外加 buzzer，motor 缺 target 的旧格式仍认（按 NODE2 处理）。
 - 网页 `网页/index (2).html` 的「手动控制」下方新增「自定义下行」面板：目标节点、命令、参数下拉 +
@@ -278,7 +293,8 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 自定义命令由 `DlCustom_Dispatch()` 调 `dl_actions.c` 的手写 handler（`bool DlCmd_xxx(const json_cmd_t*, const char*)`）。
 `role.c` 的网关/NODE1/NODE2 下行都先按 target / 每命令默认目标过滤，再按宏走内置或 `dl_custom`。
 `server.ps1` 新增 GET `/api/dlcfg`、POST `/api/dlwrite`（限定 User 下 5 个文件，写入前备份/写后回读，`dl_actions.c` 已存在则跳过）。
-`BOARD_HAS_BUZZER=1` 下的蜂鸣器响/停值、自动停毫秒来自 `DL_BUZZER_PRESET_*`（字符串宏）。
+`BOARD_HAS_BUZZER=1` 下的蜂鸣器响/停值、持续时间来自 `DL_BUZZER_PRESET_*`（字符串宏）：
+`DL_BUZZER_PRESET_ONMS` 填毫秒数 = 定时自动停（1~65535，默认 `"10000"`）；填 `"null"` 或空串 = 常响直到 OFF。
 Keil 三组重编 0/0：`CUSTOMDL_GATEWAY_WIFI` 90544/6760/472/30992、`NODE1` 86044/6832/464/29592、
 `NODE2` 85324/6836/464/28904（产物 `build/release/VET6_StdPeriph_CUSTOMDL_*.hex`）。宿主测试新增 `test_dl_custom` 5/5，
 `test_json_cmd` 52/52；配置生成器可用 Node 抽取 JS 测 `dlDefaultConfig→dlBuildFiles`（含自定义 fan/改字段名），

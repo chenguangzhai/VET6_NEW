@@ -55,9 +55,11 @@
 #include "json_util.h"
 #include "cloud_payload.h"          /* 上云 payload 适配层（官方数组/扁平网页，格式开关 CLOUD_PAYLOAD_MODE） */
 #include "pwm_light.h"              /* 网关 led 控制的是 PA0 可调灯（TIM2_CH1） */
-#include "buzzer.h"                  /* 蜂鸣器下行命令（PC9，高电平响）：响 10 秒自动停 */
+#include "buzzer.h"                  /* 蜂鸣器下行命令（PC9，高电平响）：定时响 或 常响直到 OFF */
 #include "dl_custom.h"               /* 配置生成器生成的命令表查询 / 手写 handler 分发 */
 #include "dl_gen.h"                  /* DL_FIELD_* / DL_CMD_* / 预设值宏（由配置生成器生成） */
+#include "node_report.h"             /* 节点上报字段扩展（蜂鸣器真实状态 / 自定义字段） */
+#include "node_report_gen.h"         /* NODE_RPT_ENABLED（由配置生成器生成） */
 #include <stdlib.h>                 /* strtol：下行亮度百分比 */
 
 #if LINK_USE_BLE
@@ -142,8 +144,9 @@ static bool role_uplink(const char *json)
   * 函    数：执行蜂鸣器下行值，"1" 响（10 秒自动停），其它（"0"）停
   * 参    数：value 已由 Json_ParseCommand 校验过的 "0"/"1"
   * 返 回 值：无
-  * 注    意：响用现成的 Buzzer_Beep(DL_BUZZER_PRESET_ONMS,...,1) 非阻塞节拍，由 main 的 Buzzer_Task 推进；
-  *           响/停值、自动停时间来自配置生成器（User/dl_gen.h 的 DL_BUZZER_PRESET_* 宏，均为字符串）。
+  * 注    意：响/停值、持续时间来自配置生成器（User/dl_gen.h 的 DL_BUZZER_PRESET_* 宏，均为字符串）。
+  *           DL_BUZZER_PRESET_ONMS 为 "null" 或空串时保持常响（直到收到 "0"）；
+  *           填十进制毫秒则用 Buzzer_Beep() 非阻塞固定时长响铃，由 main 的 Buzzer_Task 推进。
   *           BOARD_HAS_BUZZER=0 时只打日志不操作（Buzzer_Init 没跑，硬件不会响）。
   */
 static void role_buzzer_apply(const char *value)
@@ -153,11 +156,23 @@ static void role_buzzer_apply(const char *value)
 #if BOARD_HAS_BUZZER
     if (on)
     {
-        uint16_t on_ms = (uint16_t)atoi(DL_BUZZER_PRESET_ONMS);
+        const char *on_ms_text = DL_BUZZER_PRESET_ONMS;
 
-        Buzzer_Beep(on_ms, 1000U, 1U);
-        printf("[ROLE] %s buzzer ON (auto off %ums)\r\n",
-               Role_Name(), (unsigned)on_ms);
+        if ((on_ms_text == NULL) || (on_ms_text[0] == '\0') ||
+            (strcmp(on_ms_text, "null") == 0) || (strcmp(on_ms_text, "NULL") == 0))
+        {
+            Buzzer_Hold();
+            printf("[ROLE] %s buzzer ON (hold until OFF)\r\n", Role_Name());
+        }
+        else
+        {
+            unsigned long ms = strtoul(on_ms_text, NULL, 10);
+            uint16_t on_ms = (uint16_t)((ms > 65535UL) ? 65535UL : ms);
+
+            Buzzer_Beep(on_ms, 1000U, 1U);
+            printf("[ROLE] %s buzzer ON (auto off %ums)\r\n",
+                   Role_Name(), (unsigned)on_ms);
+        }
     }
     else
     {
@@ -499,6 +514,7 @@ static void ble_ms_init(void)
 static uint32_t s_node1_report_ms;      /* 上次上报时刻 */
 static uint32_t s_node1_ok;             /* 成功上报次数 */
 static char     s_node1_json[LORA_JSON_MAX];
+static char     s_node1_out[LORA_JSON_MAX];   /* 追加配置字段后的上报帧 */
 
 /* 温湿度取 ModuleBus(Modbus 从站 1)，光照/烟雾直接取 ADC 本地通道 */
 static void node1_report(void)
@@ -535,7 +551,18 @@ static void node1_report(void)
         return;
     }
 
-    if (role_uplink(s_node1_json))
+#if NODE_RPT_ENABLED
+    /* 追加配置字段（如蜂鸣器真实状态），失败时回退到基础帧 */
+    n = NodeReport_Build(s_node1_json, NODE_RPT_NODE_N1, s_node1_out, sizeof(s_node1_out));
+    if (n == 0U)
+    {
+        (void)snprintf(s_node1_out, sizeof(s_node1_out), "%s", s_node1_json);
+    }
+#else
+    (void)snprintf(s_node1_out, sizeof(s_node1_out), "%s", s_node1_json);
+#endif
+
+    if (role_uplink(s_node1_out))
     {
         s_node1_ok++;
     }
@@ -787,6 +814,7 @@ static void node2_report(motor_stat_t stat)
 {
     uint16_t n;
     char val[8];
+    static char out[LORA_JSON_MAX];
 
     (void)snprintf(val, sizeof(val), "%d", (int)stat);
     n = Json_BuildMotor(val, s_node2_json, sizeof(s_node2_json));
@@ -794,7 +822,16 @@ static void node2_report(motor_stat_t stat)
     {
         return;
     }
-    (void)role_uplink(s_node2_json);
+#if NODE_RPT_ENABLED
+    n = NodeReport_Build(s_node2_json, NODE_RPT_NODE_N2, out, sizeof(out));
+    if (n == 0U)
+    {
+        (void)snprintf(out, sizeof(out), "%s", s_node2_json);
+    }
+#else
+    (void)snprintf(out, sizeof(out), "%s", s_node2_json);
+#endif
+    (void)role_uplink(out);
 }
 
 /**

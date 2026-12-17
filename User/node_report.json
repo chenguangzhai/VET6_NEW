@@ -1,0 +1,23 @@
+{
+  "enabled": 1,
+  "fields": [
+    {
+      "name": "buzzer",
+      "source": "buzzer",
+      "node": "n1",
+      "type": "string",
+      "handler": "",
+      "default": "0",
+      "enabled": 1
+    },
+    {
+      "name": "custom1",
+      "source": "custom",
+      "node": "n1",
+      "type": "string",
+      "handler": "NodeReport_custom1",
+      "default": "--",
+      "enabled": 0
+    }
+  ]
+}

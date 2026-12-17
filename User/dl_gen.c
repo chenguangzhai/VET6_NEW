@@ -6,9 +6,9 @@
 const dl_cmd_desc_t g_dl_cmds[] =
 {
     { "buzzer", "n1", NULL },
-    { "led", "gw", NULL },
+    { "led", "", NULL },
     { "com0", "", NULL },
-    { "motor", "n2", NULL },
+    { "motor", "", NULL },
 };
 
 const uint8_t g_dl_cmd_count = (uint8_t)(sizeof(g_dl_cmds) / sizeof(g_dl_cmds[0]));
