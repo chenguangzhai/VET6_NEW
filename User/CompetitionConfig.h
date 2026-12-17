@@ -45,10 +45,11 @@
 /* CLOUD_PAYLOAD_MODE：上云 JSON 协议格式（4G/WiFi 共用；适配层在
    Application/Middle/CloudPayload/cloud_payload.c）。现场协议变了就改这里/加模式：
 
-   0 = 官方实验13 属性数组 [{"id":"Temp","value":"25.2"},...]（默认，正赛）
-   1 = 旧自建网页 Tools/Web/index.html 的扁平格式 {"device_id":1,"temp":25.2,...}
+    0 = 官方实验13 属性数组 [{"id":"Temp","value":"25.2"},...]（默认，正赛）
+    1 = 旧自建网页 Tools/Web/index.html 的扁平格式 {"device_id":1,"temp":25.2,...}
+    2 = VET6 配置生成器自定义上行（User/uplink_custom.json → uplink_gen.h/.c）
 
-   两种模式的上下行都由 cloud_payload.c 集中处理，role.c 不直接拼 JSON。 */
+    三种模式的上下行都由 cloud_payload.c 集中处理，role.c 不直接拼 JSON。 */
 #ifndef CLOUD_PAYLOAD_MODE
 #define CLOUD_PAYLOAD_MODE      0
 #endif

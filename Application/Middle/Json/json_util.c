@@ -16,6 +16,7 @@
   */
 #include "json_util.h"
 #include "uart_app.h"
+#include "dl_gen.h"     /* 配置生成器生成的下行字段名/命令名宏（默认值与原 cmd/value/target 一致） */
 
 /* cJSON 源码位于 ThirdParty/cJSON，Keil 的 IncludePath 已包含该目录。 */
 #include "cJSON.h"
@@ -490,6 +491,7 @@ static bool json_in_range(double v, double lo, double hi)
 #define JSON_DL_LED       0     /* 可调灯亮度 0~100（0 熄灭、100 最亮） */
 #define JSON_DL_COM0      1     /* 继电器 "0"/"1"，官方 1 = 吸合 */
 #define JSON_DL_MOTOR     2     /* 电机 "0"/"-1"/"1"/"2" */
+#define JSON_DL_BUZZER    3     /* 蜂鸣器 "0" 停 / "1" 响（响 10 秒自动停由业务层做） */
 
 /**
   * @brief  按下行键类型校验取值字符串
@@ -511,6 +513,12 @@ static bool json_dl_legal(const char *v, int kind)
     if (kind == JSON_DL_COM0)
     {
         return (strcmp(v, "0") == 0) || (strcmp(v, "1") == 0);
+    }
+    if (kind == JSON_DL_BUZZER)
+    {
+        /* 蜂鸣器响/停值可由配置生成器的 DL_BUZZER_PRESET_* 宏改（默认仍为 "1"/"0"） */
+        return (strcmp(v, DL_BUZZER_PRESET_ON) == 0) ||
+               (strcmp(v, DL_BUZZER_PRESET_OFF) == 0);
     }
     return (strcmp(v, "0") == 0) || (strcmp(v, "1") == 0) ||
            (strcmp(v, "-1") == 0) || (strcmp(v, "2") == 0);
@@ -1094,6 +1102,138 @@ bool Json_ParseDownlink(const char *json, char *led, char *com0, char *motor,
 
     cJSON_Delete(root);
     return got;
+}
+
+/* 已知内置命令 → 取值校验类型；未知命令（自定义扩展）返回 -1，由 handler 自校验 value */
+static int json_cmd_kind(const char *cmd_text)
+{
+    if ((DL_CMD_BUZZER[0] != '\0') && (strcmp(cmd_text, DL_CMD_BUZZER) == 0)) return JSON_DL_BUZZER;
+    if ((DL_CMD_LED[0] != '\0') && (strcmp(cmd_text, DL_CMD_LED) == 0))       return JSON_DL_LED;
+    if ((DL_CMD_COM0[0] != '\0') && (strcmp(cmd_text, DL_CMD_COM0) == 0))     return JSON_DL_COM0;
+    if ((DL_CMD_MOTOR[0] != '\0') && (strcmp(cmd_text, DL_CMD_MOTOR) == 0))   return JSON_DL_MOTOR;
+    return -1;
+}
+
+/**
+  * 函    数：解析自定义下行命令对象（字段名来自配置生成器生成的 DL_FIELD_*）
+  * 参    数：json 原文；out 输出 cmd/value/target（target 未给时为空串）
+  * 返 回 值：true = 命令名/取值/目标格式合法；false = 非对象/字段缺失/非法值
+  * 注    意：命令名不再写死四个——生成命令表里的自定义命令也接受；四个内置命令
+  *           仍按旧白名单校验 value。target 只允许 gw/n1/n2/all；缺省留空，由具体角色补默认。
+  */
+bool Json_ParseCommand(const char *json, json_cmd_t *out)
+{
+    cJSON *root;
+    cJSON *item;
+    const char *cmd_text;
+    char value_tmp[JSON_VAL_MAX] = { 0 };
+    int kind;
+    bool ok = false;
+
+    if ((json == NULL) || (out == NULL))
+    {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+
+    root = json_parse_guarded(json);
+    if ((root == NULL) || !cJSON_IsObject(root))
+    {
+        if (root != NULL)
+        {
+            cJSON_Delete(root);
+        }
+        return false;
+    }
+
+    item = cJSON_GetObjectItemCaseSensitive(root, DL_FIELD_CMD);
+    if (!cJSON_IsString(item) || (item->valuestring == NULL) ||
+        (item->valuestring[0] == '\0'))
+    {
+        cJSON_Delete(root);
+        return false;
+    }
+    cmd_text = item->valuestring;
+    if ((strlen(cmd_text) >= (size_t)sizeof(out->cmd)) || !json_scalar_ok(cmd_text))
+    {
+        cJSON_Delete(root);
+        return false;
+    }
+    kind = json_cmd_kind(cmd_text);
+
+    item = cJSON_GetObjectItemCaseSensitive(root, DL_FIELD_VALUE);
+    if (!json_item_text(item, value_tmp, (uint16_t)sizeof(value_tmp), false) ||
+        (value_tmp[0] == '\0'))
+    {
+        cJSON_Delete(root);
+        return false;
+    }
+    if ((kind >= 0) && !json_dl_legal(value_tmp, kind))
+    {
+        cJSON_Delete(root);
+        return false;
+    }
+
+    /* target 可省略；给了就必须是白名单内的字符串 */
+    item = cJSON_GetObjectItemCaseSensitive(root, DL_FIELD_TARGET);
+    if (item != NULL)
+    {
+        char target_tmp[JSON_VAL_MAX] = { 0 };
+
+        if (!json_item_text(item, target_tmp, (uint16_t)sizeof(target_tmp), false) ||
+            ((strcmp(target_tmp, "gw") != 0) && (strcmp(target_tmp, "n1") != 0) &&
+             (strcmp(target_tmp, "n2") != 0) && (strcmp(target_tmp, "all") != 0)))
+        {
+            cJSON_Delete(root);
+            return false;
+        }
+        memcpy(out->target, target_tmp, sizeof(out->target));
+    }
+
+    ok = (strlen(cmd_text) < (size_t)sizeof(out->cmd)) &&
+         (strlen(value_tmp) < (size_t)sizeof(out->value));
+    if (ok)
+    {
+        memcpy(out->cmd, cmd_text, strlen(cmd_text) + 1U);
+        memcpy(out->value, value_tmp, strlen(value_tmp) + 1U);
+    }
+    else
+    {
+        memset(out, 0, sizeof(*out));
+    }
+
+    cJSON_Delete(root);
+    return ok;
+}
+
+/**
+  * 函    数：组自定义下行命令（字段名用配置生成器的 DL_FIELD_* 宏）
+  * 参    数：cmd/value/target 字符串；buf/cap 输出
+  * 返 回 值：写入长度；0 = 参数非法/缓冲不够
+  * 注    意：只接受已解析过的简单 token（无引号/控制字符），不负责业务白名单。
+  */
+uint16_t Json_BuildCommand(const char *cmd, const char *value,
+                           const char *target, char *buf, uint16_t cap)
+{
+    int n;
+
+    if ((cmd == NULL) || (value == NULL) || (target == NULL) ||
+        (buf == NULL) || (cap == 0U) ||
+        !json_scalar_ok(cmd) || !json_scalar_ok(value) || !json_scalar_ok(target))
+    {
+        return 0U;
+    }
+
+    n = snprintf(buf, (size_t)cap,
+                 "{\"%s\":\"%s\",\"%s\":\"%s\",\"%s\":\"%s\"}",
+                 DL_FIELD_CMD, cmd, DL_FIELD_VALUE, value,
+                 DL_FIELD_TARGET, target);
+    if ((n <= 0) || ((uint16_t)n >= cap))
+    {
+        buf[0] = '\0';
+        return 0U;
+    }
+    return (uint16_t)n;
 }
 
 /* ==================== 自检 ==================== */

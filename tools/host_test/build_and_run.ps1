@@ -18,8 +18,9 @@ $modbusDir = Join-Path $proj 'Application\Middle\Modbus'
 $uartDir = Join-Path $proj 'Application\BSP\UART'
 $mqttDir = Join-Path $proj 'Application\Middle\MqttTcp'
 $radioLinkDir = Join-Path $proj 'Application\BSP\RadioLink'
+$downlinkDir = Join-Path $proj 'Application\Middle\Downlink'
 $cjsonDir = Join-Path $proj 'ThirdParty\cJSON'
-$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$mqttDir", "-I$radioLinkDir", "-I$cjsonDir")
+$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$mqttDir", "-I$radioLinkDir", "-I$downlinkDir", "-I$cjsonDir")
 $cflags = @('-std=c11','-O1','-g','-Wall')
 
 function Compile-One([string]$src, [string]$name, [string[]]$extra = @()) {
@@ -35,7 +36,13 @@ $modbus = Compile-One (Join-Path $proj 'Application\Middle\Modbus\modbus_rtu.c')
 $cjson = Compile-One (Join-Path $proj 'ThirdParty\cJSON\cJSON.c') 'cJSON.o'
 $cloud = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload.o'
 $cloud1 = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload_m1.o' @('-DCLOUD_PAYLOAD_MODE=1')
+$uplink = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\uplink_custom.c') 'uplink_custom.o'
+$uplinkGen = Compile-One (Join-Path $proj 'User\uplink_gen.c') 'uplink_gen.o'
+$cloud2 = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload_m2.o' @('-DCLOUD_PAYLOAD_MODE=2')
 $mqtt = Compile-One (Join-Path $proj 'Application\Middle\MqttTcp\mqtt_tcp.c') 'mqtt_tcp.o'
+$dlcustom = Compile-One (Join-Path $proj 'Application\Middle\Downlink\dl_custom.c') 'dl_custom.o'
+$dlgen = Compile-One (Join-Path $proj 'User\dl_gen.c') 'dl_gen.o'
+$dlactions = Compile-One (Join-Path $proj 'User\dl_actions.c') 'dl_actions.o'
 
 $allPass = $true
 foreach ($suite in @(
@@ -43,7 +50,10 @@ foreach ($suite in @(
     @{ Name='test_modbus'; Src='tests\test_modbus.c'; Objs=@($modbus,$stub);                    Defines=@() },
     @{ Name='test_cloud_payload_mode0'; Src='tests\test_cloud_payload.c'; Objs=@($cloud,$json,$cjson,$stub);  Defines=@() },
     @{ Name='test_cloud_payload_mode1'; Src='tests\test_cloud_payload.c'; Objs=@($cloud1,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=1') },
-    @{ Name='test_mqtt_tcp'; Src='tests\test_mqtt_tcp.c'; Objs=@($mqtt,$stub); Defines=@() }
+    @{ Name='test_cloud_payload_mode2'; Src='tests\test_cloud_payload.c'; Objs=@($cloud2,$uplink,$uplinkGen,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=2') },
+    @{ Name='test_mqtt_tcp'; Src='tests\test_mqtt_tcp.c'; Objs=@($mqtt,$stub); Defines=@() },
+    @{ Name='test_json_cmd'; Src='tests\test_json_cmd.c'; Objs=@($json,$cjson,$cloud,$stub); Defines=@() },
+    @{ Name='test_dl_custom'; Src='tests\test_dl_custom.c'; Objs=@($dlcustom,$dlgen,$dlactions,$json,$cjson,$stub); Defines=@() }
 )) {
     $o = Compile-One (Join-Path $here $suite.Src) ($suite.Name + '.o') $suite.Defines
     $exe = Join-Path $bin ($suite.Name + '.exe')

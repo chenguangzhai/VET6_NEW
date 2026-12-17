@@ -129,6 +129,108 @@
 
   <div id="form"></div>
 
+  <section class="card sec" id="dlCard">
+    <div class="secHead"><h2>自定义下行协议（JSON）</h2><span class="pill">生成 User/dl_gen.h / dl_gen.c</span></div>
+    <p class="desc">
+      表单对应 <code>User/dl_custom.json</code>；下拉框都可以直接手输新值。
+      保存后会生成 <code>User/dl_gen.h</code>、<code>User/dl_gen.c</code>、<code>User/dl_actions.c</code>（只在不存在时创建 stub，不覆盖手写内容）和给监控网页用的 <code>User/dl_web_config.js</code>。
+      协议仍为 JSON：默认 <code>{"cmd":"buzzer","value":"1","target":"n1"}</code>。改完回 Keil Rebuild。
+    </p>
+    <div class="fields">
+      <div class="field"><div class="flabel"><label for="dlFldCmd">命令字段名</label><code>DL_FIELD_CMD</code></div>
+        <input id="dlFldCmd" class="inp num" list="dlLstField" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><div class="flabel"><label for="dlFldValue">参数值字段名</label><code>DL_FIELD_VALUE</code></div>
+        <input id="dlFldValue" class="inp num" list="dlLstField" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><div class="flabel"><label for="dlFldTarget">目标字段名</label><code>DL_FIELD_TARGET</code></div>
+        <input id="dlFldTarget" class="inp num" list="dlLstField" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><div class="flabel"><label for="dlDefTarget">全局默认目标</label><code>DL_DEFAULT_TARGET</code></div>
+        <input id="dlDefTarget" class="inp num" list="dlLstTarget" spellcheck="false" autocomplete="off"></div>
+    </div>
+    <datalist id="dlLstField">
+      <option value="cmd"></option><option value="value"></option><option value="target"></option>
+      <option value="action"></option><option value="val"></option><option value="to"></option>
+    </datalist>
+    <datalist id="dlLstTarget">
+      <option value="gw"></option><option value="n1"></option><option value="n2"></option><option value="all"></option>
+    </datalist>
+    <datalist id="dlLstCmd">
+      <option value="buzzer"></option><option value="led"></option><option value="com0"></option>
+      <option value="motor"></option><option value="fan"></option>
+    </datalist>
+    <datalist id="dlLstHandler">
+      <option value="DlCmd_buzzer"></option><option value="DlCmd_led"></option><option value="DlCmd_com0"></option>
+      <option value="DlCmd_motor"></option><option value="DlCmd_fan"></option>
+    </datalist>
+    <datalist id="dlLstValues">
+      <option value="0,1"></option><option value="-1,0,1,2"></option>
+      <option value="0,25,50,75,100"></option><option value="0"></option>
+    </datalist>
+    <datalist id="dlLstPreset">
+      <option value="on=1,off=0,onMs=10000"></option><option value="speed=50"></option>
+    </datalist>
+    <div class="row" style="margin-top:12px"><span class="muted"><b>命令表</b>（改变字段名后，网页的自定义下行也会同步使用 <code>User/dl_web_config.js</code> 里的字段名）</span></div>
+    <div id="dlRows"></div>
+    <div class="actions">
+      <button type="button" id="dlAddBtn" class="ghost">+ 添加命令</button>
+      <button type="button" id="dlSaveBtn" class="primary">💾 保存并生成自定义下行</button>
+      <button type="button" id="dlResetBtn" class="ghost">恢复默认自定义下行</button>
+      <span id="dlHint" class="muted"></span>
+    </div>
+    <div id="dlMsgs"></div>
+    <div id="dlResult"></div>
+  </section>
+
+  <section class="card sec" id="uplinkCard">
+    <div class="secHead"><h2>自定义上行数据（JSON）</h2><span class="pill">生成 User/uplink_gen.h / uplink_gen.c</span></div>
+    <p class="desc">
+      表单对应 <code>User/uplink_custom.json</code>；所有下拉框都可以直接手输新值。
+      保存后生成 <code>User/uplink_gen.h</code>、<code>User/uplink_gen.c</code>、<code>User/uplink_web_config.js</code>。
+      固件要生效：上方「上云 payload 格式」选 <code>2 = 自定义上行配置生成</code>，再回 Keil Rebuild。
+      第一版只映射节点已上报的字段，不接新传感器。
+    </p>
+    <div class="fields">
+      <div class="field"><div class="flabel"><label for="ulEnabled">启用自定义上行</label><code>UPLINK_ENABLED</code></div>
+        <select id="ulEnabled" class="inp" list="ulLstBool">
+          <option value="0">0 = 不启用（保留 MODE 0/1 行为）</option>
+          <option value="1">1 = 启用（配合 CLOUD_PAYLOAD_MODE=2）</option>
+        </select></div>
+      <div class="field"><div class="flabel"><label for="ulFormat">上行格式</label><code>UPLINK_FORMAT</code></div>
+        <select id="ulFormat" class="inp">
+          <option value="array">array = 官方属性数组</option>
+          <option value="object">object = 扁平对象</option>
+        </select></div>
+      <div class="field"><div class="flabel"><label for="ulDeviceId">设备 ID</label><code>UPLINK_DEVICE_ID</code></div>
+        <input id="ulDeviceId" class="inp num" spellcheck="false" autocomplete="off"></div>
+      <div class="field"><div class="flabel"><label for="ulMissingDefault">缺失默认值</label><code>UPLINK_MISSING_DEFAULT</code></div>
+        <input id="ulMissingDefault" class="inp num" spellcheck="false" autocomplete="off"></div>
+    </div>
+    <datalist id="ulLstBool"><option value="0"></option><option value="1"></option></datalist>
+    <datalist id="ulLstSource">
+      <option value="Temp"></option><option value="Hum"></option><option value="ILL"></option>
+      <option value="SMOKE"></option><option value="motor"></option>
+      <option value="led"></option><option value="com0"></option>
+    </datalist>
+    <datalist id="ulLstOut">
+      <option value="Temp"></option><option value="Hum"></option><option value="ILL"></option>
+      <option value="SMOKE"></option><option value="motor"></option>
+      <option value="temperature"></option><option value="humidity"></option>
+    </datalist>
+    <datalist id="ulLstType"><option value="string"></option><option value="number"></option></datalist>
+    <datalist id="ulLstNode">
+      <option value="any"></option><option value="n1"></option><option value="n2"></option><option value="gw"></option>
+    </datalist>
+    <div class="row" style="margin-top:12px"><span class="muted"><b>字段映射表</b>（来源字段来自节点 JSON；输出字段名决定网页/平台看到的字段）</span></div>
+    <div id="ulRows"></div>
+    <div class="actions">
+      <button type="button" id="ulAddBtn" class="ghost">+ 添加字段</button>
+      <button type="button" id="ulSaveBtn" class="primary">💾 保存并生成上行配置</button>
+      <button type="button" id="ulResetBtn" class="ghost">恢复默认上行配置</button>
+      <span id="ulHint" class="muted"></span>
+    </div>
+    <div id="ulMsgs"></div>
+    <div id="ulResult"></div>
+  </section>
+
   <section class="card" id="summaryCard">
     <div class="secHead"><h2>将写入的内容</h2><span class="pill" id="diffCount">—</span></div>
     <div id="msgs"></div>
@@ -171,7 +273,7 @@ const SCHEMA = [
         trueLabel: 'WiFi ESP-12F（USART2）', falseLabel: '4G EC600M（UART4；LINK_USE_NB=1 时为 NB）',
         help: '1 = WiFi 上云（最高优先级，但 BOARD_HAS_WIFI=0 屏蔽后不生效、按下面优先级回落）；0 = 4G EC600M，但若下面 LINK_USE_NB=1 则改走 NB-IoT（备用云出口）。' },
       { key: 'CLOUD_PAYLOAD_MODE', kind: 'enum', label: '上云 payload 格式', default: 0,
-        options: [ { v: 0, label: '0 = 官方属性数组（默认，正赛）' }, { v: 1, label: '1 = 旧网页扁平格式（Tools/Web）' } ],
+        options: [ { v: 0, label: '0 = 官方属性数组（默认，正赛）' }, { v: 1, label: '1 = 旧网页扁平格式（Tools/Web）' }, { v: 2, label: '2 = 自定义上行配置生成（下方表单）' } ],
         help: '0: [{"id":"Temp","value":"25.2"},...]；1: {"device_id":1,"temp":25.2,...}。改协议见 cloud_payload.c。' },
       { key: 'WIFI_AT_PASSTHROUGH', kind: 'bool', label: 'WiFi AT 透传调试（仅调试）', default: 0,
         trueLabel: '1 = 透传调试（跳过业务）', falseLabel: '0 = 正常上云',
@@ -600,9 +702,444 @@ function buildBat(values, projPath) {
   return bat.join('\r\n');
 }
 
+/* =====================================================================
+ * 2.5 自定义下行协议（2026-12-17）
+ *   cfg = { fields:{cmd,value,target}, defaultTarget, commands:[
+ *             { name, handler, defaultTarget, values:[], presets:{} } ] }
+ *   内置 handler：DlCmd_buzzer / DlCmd_led / DlCmd_com0 / DlCmd_motor（role.c 实现）
+ *   其它 handler 名 = 手写函数，生成 dl_gen.h 声明 + dl_actions.c 首次 stub。
+ *   生成文件（UTF-8 无 BOM）：
+ *     User/dl_gen.h         宏：字段名/内置命令名/默认目标/预设值/手写 handler 声明
+ *     User/dl_gen.c         命令表 g_dl_cmds[]（给 Application/Middle/Downlink/dl_custom.c）
+ *     User/dl_actions.c     手写实现文件（只首次创建，生成器不覆盖）
+ *     User/dl_web_config.js 监控网页的自定义下行面板读取的同一份配置
+ * ===================================================================== */
+const DL_TARGETS = ['gw', 'n1', 'n2', 'all'];
+const DL_BUILTIN_HANDLERS = {
+  DlCmd_buzzer: 'buzzer',
+  DlCmd_led: 'led',
+  DlCmd_com0: 'com0',
+  DlCmd_motor: 'motor'
+};
+
+function dlDefaultConfig() {
+  return {
+    fields: { cmd: 'cmd', value: 'value', target: 'target' },
+    defaultTarget: 'gw',
+    commands: [
+      { name: 'buzzer', handler: 'DlCmd_buzzer', defaultTarget: '', values: ['0', '1'],
+        presets: { on: '1', off: '0', onMs: '10000' } },
+      { name: 'led', handler: 'DlCmd_led', defaultTarget: '', values: ['0', '25', '50', '75', '100'], presets: {} },
+      { name: 'com0', handler: 'DlCmd_com0', defaultTarget: '', values: ['0', '1'], presets: {} },
+      { name: 'motor', handler: 'DlCmd_motor', defaultTarget: '', values: ['-1', '0', '1', '2'], presets: {} }
+    ]
+  };
+}
+
+function dlCopyConfig(cfg) {
+  return JSON.parse(JSON.stringify(cfg));
+}
+
+function dlIsIdent(s) {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(s || ''));
+}
+
+function dlIdentUpper(s) {
+  return String(s).replace(/[^A-Za-z0-9]/g, '_').replace(/^([0-9])/, '_$1').toUpperCase();
+}
+
+function dlCStr(s) {
+  return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    .replace(/\r/g, '\\r').replace(/\n/g, '\\n') + '"';
+}
+
+function dlHandlerKind(handler) {
+  return DL_BUILTIN_HANDLERS[handler] || '';
+}
+
+function dlDefaultTargetOf(cfg, cmdName) {
+  for (const c of (cfg.commands || [])) {
+    if (c.name === cmdName && c.defaultTarget) return c.defaultTarget;
+  }
+  return cfg.defaultTarget || 'gw';
+}
+
+function dlNormalizeConfig(raw) {
+  const def = dlDefaultConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const out = {
+    fields: {
+      cmd: String((raw.fields && raw.fields.cmd) != null ? raw.fields.cmd : def.fields.cmd),
+      value: String((raw.fields && raw.fields.value) != null ? raw.fields.value : def.fields.value),
+      target: String((raw.fields && raw.fields.target) != null ? raw.fields.target : def.fields.target)
+    },
+    defaultTarget: String(raw.defaultTarget || def.defaultTarget),
+    commands: []
+  };
+  let list = [];
+  if (Array.isArray(raw.commands)) list = raw.commands;
+  else if (raw.commands && typeof raw.commands === 'object') {
+    list = Object.keys(raw.commands).map(k => Object.assign({ name: k }, raw.commands[k] || {}));
+  }
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    const name = String(it.name || '');
+    const handler = String(it.handler || ('DlCmd_' + name));
+    const presets = {};
+    if (it.presets && typeof it.presets === 'object' && !Array.isArray(it.presets)) {
+      for (const k of Object.keys(it.presets)) presets[k] = String(it.presets[k]);
+    }
+    out.commands.push({
+      name: name,
+      handler: handler,
+      defaultTarget: String(it.defaultTarget || ''),
+      values: Array.isArray(it.values) ? it.values.map(String) : [],
+      presets: presets
+    });
+  }
+  return out.commands.length ? out : def;
+}
+
+function dlValidateConfig(cfg) {
+  const errors = [], warnings = [];
+  if (!cfg || typeof cfg !== 'object') return { errors: ['自定义下行配置为空'], warnings };
+  const f = cfg.fields || {};
+  for (const k of ['cmd', 'value', 'target']) {
+    const v = String(f[k] || '');
+    if (!v || v.length > 23 || !/^[A-Za-z0-9_.-]+$/.test(v)) {
+      errors.push('字段名 ' + k + ' 非法（1~23 个字母/数字/_.-）');
+    }
+  }
+  if (new Set([f.cmd, f.value, f.target]).size !== 3) errors.push('三个字段名不能相同');
+  if (!DL_TARGETS.includes(cfg.defaultTarget)) {
+    errors.push('全局默认目标只支持 gw / n1 / n2 / all（当前：' + cfg.defaultTarget + '）');
+  }
+  if (!Array.isArray(cfg.commands) || !cfg.commands.length) errors.push('至少保留一条下行命令');
+  const names = {}, builtins = {};
+  for (let i = 0; i < (cfg.commands || []).length; i++) {
+    const c = cfg.commands[i] || {};
+    const label = '第 ' + (i + 1) + ' 条命令';
+    if (!dlIsIdent(c.name) || c.name.length > 23) errors.push(label + '的命令名非法（字母/数字/_，≤23）');
+    if (names[c.name]) errors.push('命令名重复：' + c.name);
+    names[c.name] = true;
+    if (!dlIsIdent(c.handler)) errors.push(label + '的 handler 函数名非法：' + c.handler);
+    const kind = dlHandlerKind(c.handler);
+    if (kind) {
+      if (builtins[kind]) errors.push('内置功能 ' + kind + ' 被重复使用（' + c.name + ' 与前面的命令）');
+      builtins[kind] = true;
+    }
+    if (c.defaultTarget && !DL_TARGETS.includes(c.defaultTarget)) {
+      errors.push(label + '的默认目标只支持空（继承全局）/ gw / n1 / n2 / all');
+    }
+    if (c.presets && typeof c.presets === 'object') {
+      for (const k of Object.keys(c.presets)) {
+        if (!dlIsIdent(k)) errors.push(label + '的预设名非法：' + k);
+      }
+    }
+  }
+  if (!builtins.buzzer) warnings.push('没有配置 buzzer 内置 handler（DL_CMD_BUZZER 为空）；蜂鸣器相关旧数组不受影响');
+  return { errors, warnings };
+}
+
+function dlBuildFiles(cfg) {
+  const f = cfg.fields || {};
+  const cmdNames = (cfg.commands || []).map(c => c.name);
+  const builtinByKind = {};
+  for (const c of (cfg.commands || [])) {
+    const k = dlHandlerKind(c.handler);
+    if (k) builtinByKind[k] = c;
+  }
+  const builtinKinds = ['buzzer', 'led', 'com0', 'motor'];
+
+  /* ---------- User/dl_gen.h ---------- */
+  const h = [];
+  h.push('/* AUTO-GENERATED by tools/config_editor (User/dl_custom.json) - do not edit by hand.');
+  h.push(' * 修改配置后用 VET6 配置生成器「保存并生成」重写本文件。 */');
+  h.push('#ifndef __DL_GEN_H');
+  h.push('#define __DL_GEN_H');
+  h.push('');
+  h.push('#include "json_util.h"');
+  h.push('');
+  h.push('/* 下行 JSON 的字段名（可在配置生成器修改） */');
+  h.push('#define DL_FIELD_CMD                  ' + dlCStr(f.cmd));
+  h.push('#define DL_FIELD_VALUE                ' + dlCStr(f.value));
+  h.push('#define DL_FIELD_TARGET               ' + dlCStr(f.target));
+  h.push('#define DL_DEFAULT_TARGET             ' + dlCStr(cfg.defaultTarget));
+  h.push('');
+  h.push('/* 内置命令在配置里的命令名；空串 = 没有配置这个内置功能 */');
+  for (const k of builtinKinds) {
+    h.push('#define DL_CMD_' + k.toUpperCase() + '                 ' +
+      (builtinByKind[k] ? dlCStr(builtinByKind[k].name) : '""'));
+  }
+  h.push('');
+  h.push('/* 每个内置命令的默认目标；空串 = 继承 DL_DEFAULT_TARGET */');
+  for (const k of builtinKinds) {
+    const c = builtinByKind[k];
+    h.push('#define DL_CMD_' + k.toUpperCase() + '_DEF_TARGET      ' +
+      (c && c.defaultTarget ? dlCStr(c.defaultTarget) : '""'));
+  }
+  h.push('');
+  h.push('/* 预设值（手写 handler 可直接引用；值均为字符串，数字用 atoi/strtoul 转） */');
+  const presetMacros = {};
+  for (const c of (cfg.commands || [])) {
+    const kind = dlHandlerKind(c.handler);
+    const pfx = (kind ? kind : dlIdentUpper(c.name)).toUpperCase();
+    for (const k of Object.keys(c.presets || {})) {
+      const mac = 'DL_' + pfx + '_PRESET_' + dlIdentUpper(k);
+      h.push('#define ' + mac + ' ' + dlCStr(c.presets[k]));
+      presetMacros[mac] = true;
+    }
+  }
+  /* role_buzzer_apply 会引用这三个宏；若用户在 JSON 里删了蜂鸣器命令，仍给安全默认值 */
+  if (!presetMacros.DL_BUZZER_PRESET_ON) h.push('#define DL_BUZZER_PRESET_ON           "1"');
+  if (!presetMacros.DL_BUZZER_PRESET_OFF) h.push('#define DL_BUZZER_PRESET_OFF          "0"');
+  if (!presetMacros.DL_BUZZER_PRESET_ONMS) h.push('#define DL_BUZZER_PRESET_ONMS         "10000"');
+  h.push('');
+  h.push('/* 手写 handler 的函数声明（实现放在 User/dl_actions.c） */');
+  for (const c of (cfg.commands || [])) {
+    if (!dlHandlerKind(c.handler)) {
+      h.push('bool ' + c.handler + '(const json_cmd_t *cmd, const char *raw_json);');
+    }
+  }
+  h.push('');
+  h.push('#endif /* __DL_GEN_H */');
+  h.push('');
+
+  /* ---------- User/dl_gen.c ---------- */
+  const c = [];
+  c.push('/* AUTO-GENERATED by tools/config_editor (User/dl_custom.json) - do not edit by hand. */');
+  c.push('#include "dl_custom.h"');
+  c.push('#include "dl_gen.h"');
+  c.push('');
+  c.push('/* handler == NULL 的项是内置命令，由 User/role.c 处理。 */');
+  c.push('const dl_cmd_desc_t g_dl_cmds[] =');
+  c.push('{');
+  const list = (cfg.commands || []);
+  if (!list.length) c.push('    { NULL, NULL, NULL },');
+  for (const it of list) {
+    const kind = dlHandlerKind(it.handler);
+    c.push('    { ' + dlCStr(it.name) + ', ' + dlCStr(it.defaultTarget || '') + ', ' +
+      (kind ? 'NULL' : it.handler) + ' },');
+  }
+  c.push('};');
+  c.push('');
+  c.push('const uint8_t g_dl_cmd_count = (uint8_t)(sizeof(g_dl_cmds) / sizeof(g_dl_cmds[0]));');
+  c.push('');
+
+  /* ---------- User/dl_actions.c（只首次创建，已有不覆盖） ---------- */
+  const a = [];
+  a.push('/* 手写自定义下行命令 handler 的执行文件（生成器不会覆盖已有内容）。');
+  a.push(' *');
+  a.push(' * 在 VET6 配置生成器里给某个命令选择「手写 handler」并保存后：');
+  a.push(' *   - dl_gen.h 里会生成函数声明；');
+  a.push(' *   - dl_gen.c 的命令表会引用该函数；');
+  a.push(' *   - 在本文件里按同样的函数名补上实现即可。');
+  a.push(' *');
+  a.push(' * 例：bool DlCmd_fan(const json_cmd_t *cmd, const char *raw_json)');
+  a.push(' *     { (void)cmd; (void)raw_json; return true; }');
+  a.push(' * 扩展字段：Json_GetString(raw_json, "speed", buf, sizeof(buf));');
+  a.push(' * 预设值：dl_gen.h 的 DL_<命令>_PRESET_<KEY> 宏（都是字符串）。');
+  a.push(' * 注意：本文件只在不存在时创建；之后生成器不会覆盖它。 */');
+  a.push('#include "dl_custom.h"');
+  a.push('#include "dl_gen.h"');
+  a.push('#include <stdio.h>');
+  a.push('#include <string.h>');
+  const customs = list.filter(it => !dlHandlerKind(it.handler));
+  if (customs.length) {
+    a.push('');
+    for (const it of customs) {
+      a.push('');
+      a.push('/* 手写 handler：来自配置里的命令 "' + it.name + '" */');
+      a.push('bool ' + it.handler + '(const json_cmd_t *cmd, const char *raw_json)');
+      a.push('{');
+      a.push('    (void)cmd;');
+      a.push('    (void)raw_json;');
+      a.push('    printf("[DL] %s TODO: 请在 User/dl_actions.c 补上手写执行代码\\r\\n", "' + it.handler + '");');
+      a.push('    return false;');
+      a.push('}');
+    }
+  }
+  a.push('');
+
+  return {
+    'dl_gen.h': h.join('\n'),
+    'dl_gen.c': c.join('\n'),
+    'dl_actions.c': a.join('\n'),
+    'dl_web_config.js': '/* Generated by tools/config_editor — 改下方配置请用 VET6 配置生成器 */\nwindow.DL_WEB_CONFIG = ' +
+      JSON.stringify(cfg, null, 2) + ';\n'
+  };
+}
+
+/* =====================================================================
+ * 2.6 自定义上行数据（2026-12-17）
+ *   cfg = { enabled, format, deviceId, missingDefault, fields:[
+ *             { enabled, source, out, type, default, node } ] }
+ *   source: 节点 JSON 的原始字段（Temp/Hum/ILL/SMOKE/motor...）
+ *   out   : 上报 JSON 里的字段名
+ *   type  : string | number
+ *   node  : any | n1 | n2 | gw（当前网关本地状态未纳入周期上行，gw 只用于配置保留）
+ *   生成 User/uplink_custom.json / uplink_gen.h / uplink_gen.c / uplink_web_config.js。
+ *   固件 CLOUD_PAYLOAD_MODE=2 时由 UplinkCustom_Build() 按生成表组上行 payload。
+ * ===================================================================== */
+const UPLINK_FORMATS = ['array', 'object'];
+const UPLINK_TYPES = ['string', 'number'];
+const UPLINK_NODES = ['any', 'n1', 'n2', 'gw'];
+
+function jsonScalarSafe(s, maxLen) {
+  const v = String(s == null ? '' : s);
+  if (v.length > (maxLen || 23)) return false;
+  if (/["\\\r\n\t]/.test(v)) return false;
+  return true;
+}
+
+function uplinkDefaultConfig() {
+  return {
+    enabled: 1,
+    format: 'array',
+    deviceId: '1',
+    missingDefault: '--',
+    fields: [
+      { enabled: 1, source: 'Temp',  out: 'Temp',  type: 'string', default: '', node: 'n1' },
+      { enabled: 1, source: 'Hum',   out: 'Hum',   type: 'string', default: '', node: 'n1' },
+      { enabled: 1, source: 'ILL',   out: 'ILL',   type: 'string', default: '', node: 'n1' },
+      { enabled: 1, source: 'SMOKE', out: 'SMOKE', type: 'string', default: '', node: 'n1' },
+      { enabled: 1, source: 'motor', out: 'motor', type: 'string', default: '', node: 'n2' }
+    ]
+  };
+}
+
+function uplinkNormalizeConfig(raw) {
+  const def = uplinkDefaultConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const out = {
+    enabled: raw.enabled ? 1 : 0,
+    format: UPLINK_FORMATS.indexOf(String(raw.format || '')) >= 0 ? String(raw.format) : def.format,
+    deviceId: String(raw.deviceId != null ? raw.deviceId : def.deviceId),
+    missingDefault: String(raw.missingDefault != null ? raw.missingDefault : def.missingDefault),
+    fields: []
+  };
+  let list = [];
+  if (Array.isArray(raw.fields)) list = raw.fields;
+  else if (raw.fields && typeof raw.fields === 'object' && !Array.isArray(raw.fields)) {
+    list = Object.keys(raw.fields).map(k => Object.assign({ out: k }, raw.fields[k] || {}));
+  }
+  for (const it of list) {
+    if (!it || typeof it !== 'object') continue;
+    out.fields.push({
+      enabled: it.enabled ? 1 : 0,
+      source: String(it.source || ''),
+      out: String(it.out || ''),
+      type: UPLINK_TYPES.indexOf(String(it.type || '')) >= 0 ? String(it.type) : 'string',
+      default: String(it.default != null ? it.default : out.missingDefault),
+      node: UPLINK_NODES.indexOf(String(it.node || '')) >= 0 ? String(it.node) : 'any'
+    });
+  }
+  return out.fields.length ? out : def;
+}
+
+function uplinkValidateConfig(cfg) {
+  const errors = [], warnings = [];
+  if (!cfg || typeof cfg !== 'object') return { errors: ['自定义上行配置为空'], warnings };
+  if (!UPLINK_FORMATS.includes(String(cfg.format))) errors.push('上行格式只能是 array / object');
+  if (!/^[0-9]{1,10}$/.test(String(cfg.deviceId || ''))) errors.push('设备 ID 只能是 1~10 位数字');
+  if (!/^[A-Za-z0-9_.-]{0,23}$/.test(String(cfg.missingDefault || ''))) errors.push('缺失默认值非法（0~23 位字母/数字/_.-，留空表示不补默认值）');
+  if (!Array.isArray(cfg.fields) || cfg.fields.length === 0) errors.push('至少保留一条上行字段');
+  else if (cfg.fields.length > 16) errors.push('上行字段最多 16 条');
+  const outs = {};
+  for (let i = 0; i < (cfg.fields || []).length; i++) {
+    const f = cfg.fields[i] || {};
+    const label = '第 ' + (i + 1) + ' 条上行字段';
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,31}$/.test(String(f.source || ''))) errors.push(label + '来源字段非法');
+    if (!/^[A-Za-z][A-Za-z0-9_.-]{0,31}$/.test(String(f.out || ''))) errors.push(label + '输出字段名非法');
+    if (!UPLINK_TYPES.includes(String(f.type))) errors.push(label + '类型只能是 string / number');
+    if (!UPLINK_NODES.includes(String(f.node))) errors.push(label + '节点来源非法');
+    if (!jsonScalarSafe(String(f.default || ''), 23)) errors.push(label + '默认值非法');
+    if (f.type === 'number' && String(f.default || '') !== '' &&
+        !/^-?[0-9]+([.][0-9]+)?$/.test(String(f.default || ''))) {
+      errors.push(label + '类型为 number 时默认值必须是数字');
+    }
+    if (outs[f.out]) errors.push('输出字段名重复：' + f.out);
+    outs[f.out] = true;
+  }
+  if (cfg.enabled && !cfg.fields.some(f => f.enabled)) warnings.push('自定义上行已启用，但没有启用的字段；如切到 MODE=2 将没有数据上报');
+  if (cfg.fields.some(f => f.node === 'gw')) warnings.push('node=gw 目前没有纳入周期上行缓存，会回落到默认值；网关状态回传仍走原状态回传路径');
+  return { errors, warnings };
+}
+
+function uplinkTypeCode(t) { return t === 'number' ? 1 : 0; }
+function uplinkNodeCode(n) {
+  return n === 'n1' ? 1 : (n === 'n2' ? 2 : (n === 'gw' ? 3 : 0));
+}
+
+function uplinkBuildFiles(cfg) {
+  const fields = cfg.fields || [];
+  const j = [];
+  j.push('/* Generated by tools/config_editor — 改下方配置请用 VET6 配置生成器 */');
+  j.push('window.UPLINK_WEB_CONFIG = ' + JSON.stringify(cfg, null, 2) + ';');
+  j.push('');
+
+  const h = [];
+  h.push('/* AUTO-GENERATED by tools/config_editor (User/uplink_custom.json) - do not edit by hand.');
+  h.push(' * 修改配置后用 VET6 配置生成器「保存并生成上行配置」重写本文件。 */');
+  h.push('#ifndef __UPLINK_GEN_H');
+  h.push('#define __UPLINK_GEN_H');
+  h.push('');
+  h.push('#include <stdint.h>');
+  h.push('');
+  h.push('/* 生成配置：CLOUD_PAYLOAD_MODE=2 时生效 */');
+  h.push('#define UPLINK_ENABLED             ' + (cfg.enabled ? 1 : 0));
+  h.push('#define UPLINK_FORMAT_ARRAY       0');
+  h.push('#define UPLINK_FORMAT_OBJECT      1');
+  h.push('#define UPLINK_FORMAT            UPLINK_FORMAT_' + String(cfg.format).toUpperCase());
+  h.push('#define UPLINK_DEVICE_ID         ' + dlCStr(cfg.deviceId));
+  h.push('#define UPLINK_MISSING_DEFAULT   ' + dlCStr(cfg.missingDefault));
+  h.push('');
+  h.push('typedef struct');
+  h.push('{');
+  h.push('    const char *source;      /* 节点 JSON 里的原始字段 */');
+  h.push('    const char *out;         /* 上报 JSON 里的字段 */');
+  h.push('    const char *default_value;');
+  h.push('    uint8_t type;            /* 0=string, 1=number */');
+  h.push('    uint8_t node;            /* 0=any, 1=n1, 2=n2, 3=gw */');
+  h.push('    uint8_t enabled;');
+  h.push('} uplink_field_t;');
+  h.push('');
+  h.push('extern const uplink_field_t g_uplink_fields[];');
+  h.push('extern const uint8_t g_uplink_count;');
+  h.push('');
+  h.push('#endif /* __UPLINK_GEN_H */');
+  h.push('');
+
+  const c = [];
+  c.push('/* AUTO-GENERATED by tools/config_editor (User/uplink_custom.json) - do not edit by hand. */');
+  c.push('#include "uplink_custom.h"');
+  c.push('#include "uplink_gen.h"');
+  c.push('');
+  c.push('const uplink_field_t g_uplink_fields[] =');
+  c.push('{');
+  if (!fields.length) c.push('    { "", "", "", 0, 0, 0 },');
+  for (const f of fields) {
+    c.push('    { ' + dlCStr(f.source) + ', ' + dlCStr(f.out) + ', ' + dlCStr(f.default) + ', ' +
+      uplinkTypeCode(f.type) + ', ' + uplinkNodeCode(f.node) + ', ' + (f.enabled ? 1 : 0) + ' },');
+  }
+  c.push('};');
+  c.push('');
+  c.push('const uint8_t g_uplink_count = (uint8_t)(sizeof(g_uplink_fields) / sizeof(g_uplink_fields[0]));');
+  c.push('');
+
+  return {
+    'uplink_custom.json': JSON.stringify(cfg, null, 2) + '\n',
+    'uplink_gen.h': h.join('\n'),
+    'uplink_gen.c': c.join('\n'),
+    'uplink_web_config.js': j.join('\n')
+  };
+}
+
 /* 给 Node 端测试用（浏览器里无影响） */
 if (typeof globalThis !== 'undefined') {
-  globalThis.__cfgTool = { SCHEMA, FIELDS, FIELD_BY_KEY, defaultValues, fmtField, parseHeader, validateState, buildPs, buildBat, utf16leBase64, applyToHeaderText, fmtStamp };
+  globalThis.__cfgTool = { SCHEMA, FIELDS, FIELD_BY_KEY, defaultValues, fmtField, parseHeader, validateState, buildPs, buildBat, utf16leBase64, applyToHeaderText, fmtStamp,
+    dlDefaultConfig, dlCopyConfig, dlNormalizeConfig, dlValidateConfig, dlBuildFiles, dlIdentUpper, dlCStr, dlDefaultTargetOf,
+    uplinkDefaultConfig, uplinkNormalizeConfig, uplinkValidateConfig, uplinkBuildFiles, uplinkTypeCode, uplinkNodeCode };
 }
 
 /* =====================================================================
@@ -620,6 +1157,8 @@ if (typeof document !== 'undefined') {
       fileHandles: null,   /* { user: CompetitionConfig.h 句柄, board: board_config.h 句柄 } */
       dirHandles: null,    /* { user: User 目录句柄, board: Config 目录句柄 } */
       dirName: '',
+      dlConfig: dlDefaultConfig(),   /* 自定义下行 JSON 协议配置（生成 User/dl_gen.h/.c） */
+      uplinkConfig: uplinkDefaultConfig(),  /* 自定义上行 JSON 数据配置（生成 User/uplink_gen.h/.c） */
     };
 
     const $ = id => document.getElementById(id);
@@ -845,6 +1384,291 @@ if (typeof document !== 'undefined') {
       else saveHint.textContent = '将修改 ' + changed.length + ' 项并直接写回 CompetitionConfig.h / board_config.h（自动备份 + 回读校验）';
     }
 
+    /* ---------- 自定义下行协议表单（可输入下拉；生成 dl_gen.h/.c 等） ---------- */
+    const dlLSKey = 'vet6_dl_editor_v1';
+    const dlRowsEl = $('dlRows');
+    function dlKindLabel(handler) {
+      const k = dlHandlerKind(handler);
+      return k ? '<span class="pill">内置 ' + esc(k) + '</span>'
+               : '<span class="pill" style="background:#fff6e0;color:#8a5a00">手写 handler</span>';
+    }
+    function dlSaveLocal() {
+      try { localStorage.setItem(dlLSKey, JSON.stringify(state.dlConfig)); } catch (e) { /* ignore */ }
+    }
+    function dlShowValidation() {
+      const v = dlValidateConfig(state.dlConfig);
+      let html = '';
+      for (const e of v.errors) html += '<div class="msg error">✖ ' + esc(e) + '</div>';
+      for (const w of v.warnings) html += '<div class="msg warn">⚠ ' + esc(w) + '</div>';
+      $('dlMsgs').innerHTML = html;
+      const customs = state.dlConfig.commands.filter(c => !dlHandlerKind(c.handler)).length;
+      $('dlHint').textContent = v.errors.length ? ('有 ' + v.errors.length + ' 项错误，先修正') :
+        ('共 ' + state.dlConfig.commands.length + ' 条命令' + (customs ? '（' + customs + ' 条手写 handler）' : ''));
+      $('dlSaveBtn').disabled = v.errors.length > 0;
+    }
+    function dlRender() {
+      const cfg = state.dlConfig;
+      $('dlFldCmd').value = cfg.fields.cmd;
+      $('dlFldValue').value = cfg.fields.value;
+      $('dlFldTarget').value = cfg.fields.target;
+      $('dlDefTarget').value = cfg.defaultTarget;
+      let rows = '';
+      for (let i = 0; i < cfg.commands.length; i++) {
+        const c = cfg.commands[i];
+        const values = (c.values || []).join(',');
+        const presets = Object.keys(c.presets || {}).map(k => k + '=' + c.presets[k]).join(', ');
+        rows += '<tr data-dl-i="' + i + '">' +
+          '<td><input class="inp num" data-dlk="name" list="dlLstCmd" value="' + esc(c.name) + '" style="min-width:78px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-dlk="handler" list="dlLstHandler" value="' + esc(c.handler) + '" style="min-width:128px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-dlk="defaultTarget" list="dlLstTarget" value="' + esc(c.defaultTarget || '') + '" placeholder="继承全局" style="width:88px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-dlk="values" list="dlLstValues" value="' + esc(values) + '" style="min-width:91px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-dlk="presets" list="dlLstPreset" value="' + esc(presets) + '" style="min-width:170px" spellcheck="false"></td>' +
+          '<td><span class="dl-kind">' + dlKindLabel(c.handler) + '</span> <button type="button" class="ghost dl-del">删除</button></td>' +
+          '</tr>';
+      }
+      dlRowsEl.innerHTML = '<table class="diff"><thead><tr><th>命令名</th><th>handler / 执行方式</th><th>默认目标</th><th>允许值</th><th>预设值 key=value</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      dlShowValidation();
+    }
+    function dlReadGlobals() {
+      state.dlConfig.fields.cmd = $('dlFldCmd').value.trim();
+      state.dlConfig.fields.value = $('dlFldValue').value.trim();
+      state.dlConfig.fields.target = $('dlFldTarget').value.trim();
+      state.dlConfig.defaultTarget = $('dlDefTarget').value.trim();
+    }
+    function dlSetFromSaved(raw) {
+      state.dlConfig = dlNormalizeConfig(raw);
+      dlRender();
+    }
+    for (const id of ['dlFldCmd', 'dlFldValue', 'dlFldTarget', 'dlDefTarget']) {
+      $(id).addEventListener('input', () => { dlReadGlobals(); dlSaveLocal(); dlShowValidation(); });
+    }
+    dlRowsEl.addEventListener('input', ev => {
+      const el = ev.target.closest('input[data-dlk]');
+      if (!el) return;
+      const tr = el.closest('tr[data-dl-i]');
+      const i = Number(tr && tr.dataset.dlI);
+      const c = state.dlConfig.commands[i];
+      if (!c) return;
+      const key = el.dataset.dlk;
+      if (key === 'values') {
+        c.values = el.value.split(',').map(s => s.trim()).filter(s => s !== '');
+      } else if (key === 'presets') {
+        const p = {};
+        el.value.split(',').forEach(pair => {
+          const at = pair.indexOf('=');
+          if (at > 0) {
+            const k = pair.slice(0, at).trim();
+            if (k) p[k] = pair.slice(at + 1).trim();
+          }
+        });
+        c.presets = p;
+      } else if (key === 'defaultTarget') {
+        c.defaultTarget = el.value.trim();
+      } else {
+        c[key] = el.value.trim();
+      }
+      if (key === 'handler') {
+        const kind = tr.querySelector('.dl-kind');
+        if (kind) kind.innerHTML = dlKindLabel(c.handler);
+      }
+      dlSaveLocal();
+      dlShowValidation();
+    });
+    dlRowsEl.addEventListener('click', ev => {
+      const b = ev.target.closest('.dl-del');
+      if (!b) return;
+      const tr = b.closest('tr[data-dl-i]');
+      const i = Number(tr && tr.dataset.dlI);
+      if (!Number.isInteger(i)) return;
+      state.dlConfig.commands.splice(i, 1);
+      dlRender();
+      dlSaveLocal();
+    });
+    $('dlAddBtn').addEventListener('click', () => {
+      const cfg = state.dlConfig;
+      let n = 1, name;
+      do { name = 'cmd' + n; n++; } while (cfg.commands.some(c => c.name === name));
+      cfg.commands.push({ name: name, handler: 'DlCmd_' + name, defaultTarget: '', values: [], presets: {} });
+      dlRender();
+      dlSaveLocal();
+    });
+    $('dlResetBtn').addEventListener('click', () => {
+      state.dlConfig = dlDefaultConfig();
+      dlRender();
+      dlSaveLocal();
+    });
+    async function dlSaveDl() {
+      dlReadGlobals();
+      const v = dlValidateConfig(state.dlConfig);
+      if (v.errors.length) { dlShowValidation(); return; }
+      const files = dlBuildFiles(state.dlConfig);
+      $('dlSaveBtn').disabled = true;
+      $('dlResult').innerHTML = '<div class="msg warn">⏳ 正在生成并写入 dl_gen.h / dl_gen.c / dl_actions.c / dl_web_config.js …</div>';
+      try {
+        if (HTTP_MODE) {
+          const wr = await fetch('/api/dlwrite', {
+            method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify({ files: files })
+          });
+          const wt = await wr.text();
+          let j = null;
+          try { j = JSON.parse(wt); } catch (e) {}
+          if (!wr.ok || !j || !j.ok) throw new Error((j && j.error) ? j.error : ('HTTP ' + wr.status + ' ' + wt.slice(0, 200)));
+          $('dlResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc((j.written || []).join('、')) + '</code>' +
+            ((j.skipped && j.skipped.length) ? '<br>已存在、未覆盖：<code>' + esc(j.skipped.join('、')) + '</code>' : '') +
+            (j.backups && j.backups.length ? '<br>备份：<code>' + esc(j.backups.join('、')) + '</code>' : '') +
+            '<br>下一步：回 Keil <b>Rebuild</b>；监控网页刷新（F5）后按新字段解析。</div>';
+        } else {
+          if (!state.dirHandles || !state.dirHandles.user) throw new Error('先点「打开 比赛工程 文件夹」连接 User 目录');
+          const written = [], skipped = [];
+          for (const name of Object.keys(files)) {
+            if (name === 'dl_actions.c') {
+              try { await state.dirHandles.user.getFileHandle(name); skipped.push(name); continue; } catch (e) {}
+            }
+            const fh = await state.dirHandles.user.getFileHandle(name, { create: true });
+            const w = await fh.createWritable(); await w.write(files[name]); await w.close();
+            written.push(name);
+          }
+          $('dlResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc(written.join('、')) + '</code>' +
+            (skipped.length ? '<br>已存在、未覆盖：<code>' + esc(skipped.join('、')) + '</code>' : '') +
+            '<br>下一步：回 Keil <b>Rebuild</b>；监控网页刷新（F5）。</div>';
+        }
+        dlSaveLocal();
+      } catch (e) {
+        $('dlResult').innerHTML = '<div class="msg error">✖ 保存失败：' + esc(e && e.message ? e.message : String(e)) + '</div>';
+      } finally {
+        $('dlSaveBtn').disabled = false;
+        dlShowValidation();
+      }
+    }
+    $('dlSaveBtn').addEventListener('click', dlSaveDl);
+
+    /* ---------- 自定义上行数据表单（可输入下拉；生成 uplink_gen.h/.c 等） ---------- */
+    const ulLSKey = 'vet6_uplink_editor_v1';
+    const ulRowsEl = $('ulRows');
+    function ulSaveLocal() {
+      try { localStorage.setItem(ulLSKey, JSON.stringify(state.uplinkConfig)); } catch (e) { /* ignore */ }
+    }
+    function ulShowValidation() {
+      const v = uplinkValidateConfig(state.uplinkConfig);
+      let html = '';
+      for (const e of v.errors) html += '<div class="msg error">✖ ' + esc(e) + '</div>';
+      for (const w of v.warnings) html += '<div class="msg warn">⚠ ' + esc(w) + '</div>';
+      $('ulMsgs').innerHTML = html;
+      const n = state.uplinkConfig.fields.filter(f => f.enabled).length;
+      $('ulHint').textContent = v.errors.length ? ('有 ' + v.errors.length + ' 项错误，先修正') :
+        ((state.uplinkConfig.enabled ? '已启用' : '未启用') + '，共 ' + n + ' 条启用的字段');
+      $('ulSaveBtn').disabled = v.errors.length > 0;
+    }
+    function ulRender() {
+      const cfg = state.uplinkConfig;
+      $('ulEnabled').value = String(cfg.enabled ? 1 : 0);
+      $('ulFormat').value = cfg.format;
+      $('ulDeviceId').value = cfg.deviceId;
+      $('ulMissingDefault').value = cfg.missingDefault;
+      let rows = '';
+      for (let i = 0; i < cfg.fields.length; i++) {
+        const f = cfg.fields[i];
+        const en = f.enabled ? ' selected' : '';
+        const dis = f.enabled ? '' : ' selected';
+        const tyString = f.type === 'string' ? ' selected' : '';
+        const tyNumber = f.type === 'number' ? ' selected' : '';
+        const nodeOpts = UPLINK_NODES.map(n =>
+          '<option value="' + n + '"' + (f.node === n ? ' selected' : '') + '>' + n + '</option>').join('');
+        rows += '<tr data-ul-i="' + i + '">' +
+          '<td><select class="inp" data-ulk="enabled"><option value="1"' + en + '>1</option><option value="0"' + dis + '>0</option></select></td>' +
+          '<td><input class="inp num" data-ulk="source" list="ulLstSource" value="' + esc(f.source) + '" style="min-width:92px" spellcheck="false"></td>' +
+          '<td><input class="inp num" data-ulk="out" list="ulLstOut" value="' + esc(f.out) + '" style="min-width:92px" spellcheck="false"></td>' +
+          '<td><select class="inp" data-ulk="type"><option value="string"' + tyString + '>string</option><option value="number"' + tyNumber + '>number</option></select></td>' +
+          '<td><input class="inp num" data-ulk="default" value="' + esc(f.default) + '" style="min-width:78px" spellcheck="false"></td>' +
+          '<td><select class="inp" data-ulk="node">' + nodeOpts + '</select></td>' +
+          '<td><button type="button" class="ghost ul-del">删除</button></td>' +
+          '</tr>';
+      }
+      ulRowsEl.innerHTML = '<table class="diff"><thead><tr><th>启用</th><th>来源字段</th><th>输出字段名</th><th>类型</th><th>默认值</th><th>节点来源</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      ulShowValidation();
+    }
+    function ulReadGlobals() {
+      state.uplinkConfig.enabled = Number($('ulEnabled').value) ? 1 : 0;
+      state.uplinkConfig.format = $('ulFormat').value;
+      state.uplinkConfig.deviceId = $('ulDeviceId').value.trim();
+      state.uplinkConfig.missingDefault = $('ulMissingDefault').value.trim();
+    }
+    for (const id of ['ulEnabled', 'ulFormat', 'ulDeviceId', 'ulMissingDefault']) {
+      $(id).addEventListener('input', () => { ulReadGlobals(); ulSaveLocal(); ulShowValidation(); });
+      $(id).addEventListener('change', () => { ulReadGlobals(); ulSaveLocal(); ulShowValidation(); });
+    }
+    ulRowsEl.addEventListener('input', ev => {
+      const el = ev.target.closest('input[data-ulk],select[data-ulk]');
+      if (!el) return;
+      const tr = el.closest('tr[data-ul-i]');
+      const i = Number(tr && tr.dataset.ulI);
+      const f = state.uplinkConfig.fields[i];
+      if (!f) return;
+      const key = el.dataset.ulk;
+      f[key] = (key === 'enabled') ? (Number(el.value) ? 1 : 0) : el.value.trim();
+      ulSaveLocal(); ulShowValidation();
+    });
+    ulRowsEl.addEventListener('click', ev => {
+      const b = ev.target.closest('.ul-del');
+      if (!b) return;
+      const tr = b.closest('tr[data-ul-i]');
+      const i = Number(tr && tr.dataset.ulI);
+      if (!Number.isInteger(i)) return;
+      state.uplinkConfig.fields.splice(i, 1);
+      ulRender(); ulSaveLocal();
+    });
+    $('ulAddBtn').addEventListener('click', () => {
+      state.uplinkConfig.fields.push({ enabled: 1, source: '', out: '', type: 'string', default: state.uplinkConfig.missingDefault, node: 'any' });
+      ulRender(); ulSaveLocal();
+    });
+    $('ulResetBtn').addEventListener('click', () => {
+      state.uplinkConfig = uplinkDefaultConfig();
+      ulRender(); ulSaveLocal();
+    });
+    async function ulSaveUplink() {
+      ulReadGlobals();
+      const v = uplinkValidateConfig(state.uplinkConfig);
+      if (v.errors.length) { ulShowValidation(); return; }
+      const files = uplinkBuildFiles(state.uplinkConfig);
+      $('ulSaveBtn').disabled = true;
+      $('ulResult').innerHTML = '<div class="msg warn">⏳ 正在生成并写入 uplink_custom.json / uplink_gen.h / uplink_gen.c / uplink_web_config.js …</div>';
+      try {
+        if (HTTP_MODE) {
+          const wr = await fetch('/api/uplinkwrite', {
+            method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            body: JSON.stringify({ files: files })
+          });
+          const wt = await wr.text();
+          let j = null;
+          try { j = JSON.parse(wt); } catch (e) {}
+          if (!wr.ok || !j || !j.ok) throw new Error((j && j.error) ? j.error : ('HTTP ' + wr.status + ' ' + wt.slice(0, 200)));
+          $('ulResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc((j.written || []).join('、')) + '</code>' +
+            ((j.skipped && j.skipped.length) ? '<br>已存在、未覆盖：<code>' + esc(j.skipped.join('、')) + '</code>' : '') +
+            (j.backups && j.backups.length ? '<br>备份：<code>' + esc(j.backups.join('、')) + '</code>' : '') +
+            '<br>下一步：确认上方「上云 payload 格式」为 <b>2</b> 并保存宏，然后回 Keil <b>Rebuild</b>。</div>';
+        } else {
+          if (!state.dirHandles || !state.dirHandles.user) throw new Error('先点「打开 比赛工程 文件夹」连接 User 目录');
+          const written = [], skipped = [];
+          for (const name of Object.keys(files)) {
+            const fh = await state.dirHandles.user.getFileHandle(name, { create: true });
+            const w = await fh.createWritable(); await w.write(files[name]); await w.close();
+            written.push(name);
+          }
+          $('ulResult').innerHTML = '<div class="msg ok">✅ 已生成：<code>' + esc(written.join('、')) + '</code>' +
+            (skipped.length ? '<br>已存在、未覆盖：<code>' + esc(skipped.join('、')) + '</code>' : '') +
+            '<br>下一步：确认上方「上云 payload 格式」为 <b>2</b> 并保存宏，然后回 Keil <b>Rebuild</b>。</div>';
+        }
+        ulSaveLocal();
+      } catch (e) {
+        $('ulResult').innerHTML = '<div class="msg error">✖ 保存失败：' + esc(e && e.message ? e.message : String(e)) + '</div>';
+      } finally {
+        $('ulSaveBtn').disabled = false;
+        ulShowValidation();
+      }
+    }
+    $('ulSaveBtn').addEventListener('click', ulSaveUplink);
+
     /* ---------- 读取当前头文件（只读备用；可多选 CompetitionConfig.h + board_config.h） ---------- */
     $('fileInput').addEventListener('change', async ev => {
       const files = ev.target.files ? Array.from(ev.target.files) : [];
@@ -961,6 +1785,18 @@ if (typeof document !== 'undefined') {
       state.dirName = dir.name || '比赛工程';
       state.fileHandles = { user: fhU, board: fhB };
       state.dirHandles = { user: userDir, board: cfgDir };
+      try {
+        const fhD = await userDir.getFileHandle('dl_custom.json');
+        state.dlConfig = dlNormalizeConfig(JSON.parse(await (await fhD.getFile()).text()));
+      } catch (e) {
+        state.dlConfig = dlDefaultConfig();
+      }
+      try {
+        const fhU = await userDir.getFileHandle('uplink_custom.json');
+        state.uplinkConfig = uplinkNormalizeConfig(JSON.parse(await (await fhU.getFile()).text()));
+      } catch (e) {
+        state.uplinkConfig = uplinkDefaultConfig();
+      }
       let msg = '✅ 已连接 <b>' + esc(state.dirName) + '</b> 文件夹：读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏（User\\CompetitionConfig.h + Config\\board_config.h）';
       if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '，沿用默认值）';
       const unk = pU.unknown.concat(pB.unknown);
@@ -970,6 +1806,8 @@ if (typeof document !== 'undefined') {
       try { await idbSet('projDir', dir); } catch (e) { /* ignore */ }
       syncInputs();
       refresh();
+      dlRender();
+      ulRender();
     }
 
     btnOpenDir.addEventListener('click', async () => {
@@ -1082,6 +1920,14 @@ if (typeof document !== 'undefined') {
         }
         state.baseline = baseline;
         state.baselineLabel = '本地服务读入';
+        try {
+          const dr = await fetch('/api/dlcfg', { cache: 'no-store' });
+          if (dr.ok) state.dlConfig = dlNormalizeConfig(JSON.parse(await dr.text()));
+        } catch (e) { /* 旧服务或还没生成 dl_custom.json 时保持当前/默认 */ }
+        try {
+          const ur = await fetch('/api/uplinkcfg', { cache: 'no-store' });
+          if (ur.ok) state.uplinkConfig = uplinkNormalizeConfig(JSON.parse(await ur.text()));
+        } catch (e) { /* 旧服务或还没生成 uplink_custom.json 时保持当前/默认 */ }
         const unknown = parsed.user.unknown.concat(parsed.board.unknown);
         let msg = '✅ 本地服务已连接：<code>' + esc(paths.join('  +  ') || 'User\\CompetitionConfig.h + Config\\board_config.h') + '</code>　已读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏';
         if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '）';
@@ -1089,6 +1935,8 @@ if (typeof document !== 'undefined') {
         dirStatus.innerHTML = msg;
         syncInputs();
         refresh();
+        dlRender();
+        ulRender();
       } catch (e) {
         dirStatus.innerHTML = '⚠ 本地服务连接失败：' + esc(e && e.message ? e.message : String(e)) + '（请确认「打开配置网页.bat」的黑窗口还开着）';
       }
@@ -1191,9 +2039,19 @@ if (typeof document !== 'undefined') {
       }
       if (saved && typeof saved.projPath === 'string' && saved.projPath) state.projPath = saved.projPath;
     } catch (e) { /* ignore */ }
+    try {
+      const sdl = JSON.parse(localStorage.getItem(dlLSKey) || 'null');
+      if (sdl) state.dlConfig = dlNormalizeConfig(sdl);
+    } catch (e) { /* ignore */ }
+    try {
+      const sul = JSON.parse(localStorage.getItem(ulLSKey) || 'null');
+      if (sul) state.uplinkConfig = uplinkNormalizeConfig(sul);
+    } catch (e) { /* ignore */ }
 
     syncInputs();
     refresh();
+    dlRender();
+    ulRender();
     if (HTTP_MODE) {
       /* 本地服务模式：自动连接，隐藏「打开 比赛工程 文件夹」按钮，改说明文字 */
       btnOpenDir.style.display = 'none';

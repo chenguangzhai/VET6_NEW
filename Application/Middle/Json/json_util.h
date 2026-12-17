@@ -96,6 +96,34 @@ bool Json_ParseDownlink(const char *json, char *led, char *com0, char *motor,
                         uint16_t cap);
 
 /**
+  * 自定义下行命令（云端或网关→节点共用）：
+  *   {"cmd":"buzzer","value":"1","target":"n2"}
+  * target 可省略；省略时 target 为空串，由网关按自己的规则决定默认目标。
+  * cmd 只认 buzzer / led / com0 / motor，value 按命令白名单校验。
+  */
+typedef struct
+{
+    char cmd[JSON_VAL_MAX];
+    char value[JSON_VAL_MAX];
+    char target[JSON_VAL_MAX];
+} json_cmd_t;
+
+/**
+  * 函    数：解析自定义下行命令对象
+  * 参    数：json 原文；out 输出（成功时填 cmd/value/target）
+  * 返 回 值：true = 是合法 cmd 对象；false = 未知命令/取值非法/非对象
+  */
+bool Json_ParseCommand(const char *json, json_cmd_t *out);
+
+/**
+  * 函    数：组自定义下行命令对象（紧凑 JSON）
+  * 参    数：cmd/value/target 字符串；buf/cap 输出
+  * 返 回 值：写入长度；0 = 参数非法或缓冲不够
+  */
+uint16_t Json_BuildCommand(const char *cmd, const char *value,
+                           const char *target, char *buf, uint16_t cap);
+
+/**
   * 函    数：自检：官方四类 JSON 样例的组包/解包/异常输入
   * 返 回 值：0 = 全过；非 0 = 第几项失败
   */

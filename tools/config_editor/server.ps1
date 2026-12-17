@@ -20,6 +20,8 @@ if (-not $scriptDir) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.P
 $projRoot   = [System.IO.Path]::GetFullPath((Join-Path $scriptDir '..\..'))
 $headerPath = Join-Path $projRoot 'User\CompetitionConfig.h'
 $boardPath  = Join-Path $projRoot 'Config\board_config.h'
+$dlJsonPath = Join-Path $projRoot 'User\dl_custom.json'
+$uplinkJsonPath = Join-Path $projRoot 'User\uplink_custom.json'
 $pagePath   = Join-Path $scriptDir 'index.html'
 $enc        = New-Object System.Text.UTF8Encoding($false)
 $iso        = [System.Text.Encoding]::GetEncoding(28591)
@@ -204,6 +206,106 @@ try {
                             Send-Response $stream 500 'Internal Server Error' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
                         }
                     }
+                }
+            }
+            elseif ($method -eq 'GET' -and $urlPath -eq '/api/dlcfg') {
+                if (Test-Path -LiteralPath $dlJsonPath) {
+                    $tb = [System.IO.File]::ReadAllBytes($dlJsonPath)
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $tb $null
+                }
+                else {
+                    Send-Response $stream 404 'Not Found' 'text/plain; charset=utf-8' $enc.GetBytes('no dl_custom.json') $null
+                }
+            }
+            elseif ($method -eq 'POST' -and $urlPath -eq '/api/dlwrite') {
+                try {
+                    $payload = $enc.GetString($bodyBytes) | ConvertFrom-Json
+                    if ($null -eq $payload.files) { throw 'missing files' }
+                    $allowed = @('dl_custom.json', 'dl_gen.h', 'dl_gen.c', 'dl_actions.c', 'dl_web_config.js')
+                    $written = @(); $skipped = @(); $backups = @()
+                    foreach ($prop in $payload.files.PSObject.Properties) {
+                        $name = [string]$prop.Name
+                        if ($allowed -notcontains $name) { throw ('not allowed: ' + $name) }
+                        $text = [string]$prop.Value
+                        if ($name -eq 'dl_custom.json') {
+                            $null = $text | ConvertFrom-Json
+                        }
+                        elseif ($name -eq 'dl_gen.h' -and $text -notmatch '__DL_GEN_H') { throw 'bad dl_gen.h' }
+                        elseif ($name -eq 'dl_gen.c' -and $text -notmatch 'g_dl_cmds') { throw 'bad dl_gen.c' }
+                        elseif ($name -eq 'dl_web_config.js' -and $text -notmatch 'DL_WEB_CONFIG') { throw 'bad dl_web_config.js' }
+                        $target = Join-Path $projRoot ('User\' + $name)
+                        if ($name -eq 'dl_actions.c' -and (Test-Path -LiteralPath $target)) {
+                            $skipped += $name
+                            continue
+                        }
+                        if (Test-Path -LiteralPath $target) {
+                            $orig = [System.IO.File]::ReadAllText($target, $enc)
+                            if ($orig -eq $text) { $skipped += $name; continue }
+                            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                            $bak = $target + '.bak-' + $stamp
+                            $k = 1
+                            while (Test-Path -LiteralPath $bak) { $bak = $target + '.bak-' + $stamp + '-' + $k; $k++ }
+                            Copy-Item -LiteralPath $target -Destination $bak -Force
+                            $backups += (Split-Path -Leaf $bak)
+                        }
+                        [System.IO.File]::WriteAllText($target, $text, $enc)
+                        if ([System.IO.File]::ReadAllText($target, $enc) -ne $text) { throw ('verify failed: ' + $name) }
+                        $written += $name
+                    }
+                    $rj = @{ ok = $true; written = $written; skipped = $skipped; backups = $backups } | ConvertTo-Json -Compress
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
+                }
+                catch {
+                    $rj = @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+                    Send-Response $stream 400 'Bad Request' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
+                }
+            }
+            elseif ($method -eq 'GET' -and $urlPath -eq '/api/uplinkcfg') {
+                if (Test-Path -LiteralPath $uplinkJsonPath) {
+                    $tb = [System.IO.File]::ReadAllBytes($uplinkJsonPath)
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $tb $null
+                }
+                else {
+                    Send-Response $stream 404 'Not Found' 'text/plain; charset=utf-8' $enc.GetBytes('no uplink_custom.json') $null
+                }
+            }
+            elseif ($method -eq 'POST' -and $urlPath -eq '/api/uplinkwrite') {
+                try {
+                    $payload = $enc.GetString($bodyBytes) | ConvertFrom-Json
+                    if ($null -eq $payload.files) { throw 'missing files' }
+                    $allowed = @('uplink_custom.json', 'uplink_gen.h', 'uplink_gen.c', 'uplink_web_config.js')
+                    $written = @(); $skipped = @(); $backups = @()
+                    foreach ($prop in $payload.files.PSObject.Properties) {
+                        $name = [string]$prop.Name
+                        if ($allowed -notcontains $name) { throw ('not allowed: ' + $name) }
+                        $text = [string]$prop.Value
+                        if ($name -eq 'uplink_custom.json') {
+                            $null = $text | ConvertFrom-Json
+                        }
+                        elseif ($name -eq 'uplink_gen.h' -and $text -notmatch '__UPLINK_GEN_H') { throw 'bad uplink_gen.h' }
+                        elseif ($name -eq 'uplink_gen.c' -and $text -notmatch 'g_uplink_fields') { throw 'bad uplink_gen.c' }
+                        elseif ($name -eq 'uplink_web_config.js' -and $text -notmatch 'UPLINK_WEB_CONFIG') { throw 'bad uplink_web_config.js' }
+                        $target = Join-Path $projRoot ('User\' + $name)
+                        if (Test-Path -LiteralPath $target) {
+                            $orig = [System.IO.File]::ReadAllText($target, $enc)
+                            if ($orig -eq $text) { $skipped += $name; continue }
+                            $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                            $bak = $target + '.bak-' + $stamp
+                            $k = 1
+                            while (Test-Path -LiteralPath $bak) { $bak = $target + '.bak-' + $stamp + '-' + $k; $k++ }
+                            Copy-Item -LiteralPath $target -Destination $bak -Force
+                            $backups += (Split-Path -Leaf $bak)
+                        }
+                        [System.IO.File]::WriteAllText($target, $text, $enc)
+                        if ([System.IO.File]::ReadAllText($target, $enc) -ne $text) { throw ('verify failed: ' + $name) }
+                        $written += $name
+                    }
+                    $rj = @{ ok = $true; written = $written; skipped = $skipped; backups = $backups } | ConvertTo-Json -Compress
+                    Send-Response $stream 200 'OK' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
+                }
+                catch {
+                    $rj = @{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress
+                    Send-Response $stream 400 'Bad Request' 'application/json; charset=utf-8' $enc.GetBytes($rj) $null
                 }
             }
             elseif ($urlPath -eq '/favicon.ico') {

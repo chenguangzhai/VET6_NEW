@@ -1,0 +1,59 @@
+{
+  "fields": {
+    "cmd": "cmd",
+    "value": "value",
+    "target": "target"
+  },
+  "defaultTarget": "gw",
+  "commands": [
+    {
+      "name": "buzzer",
+      "handler": "DlCmd_buzzer",
+      "defaultTarget": "",
+      "values": [
+        "0",
+        "1"
+      ],
+      "presets": {
+        "on": "1",
+        "off": "0",
+        "onMs": "10000"
+      }
+    },
+    {
+      "name": "led",
+      "handler": "DlCmd_led",
+      "defaultTarget": "",
+      "values": [
+        "0",
+        "25",
+        "50",
+        "75",
+        "100"
+      ],
+      "presets": {}
+    },
+    {
+      "name": "com0",
+      "handler": "DlCmd_com0",
+      "defaultTarget": "",
+      "values": [
+        "0",
+        "1"
+      ],
+      "presets": {}
+    },
+    {
+      "name": "motor",
+      "handler": "DlCmd_motor",
+      "defaultTarget": "",
+      "values": [
+        "-1",
+        "0",
+        "1",
+        "2"
+      ],
+      "presets": {}
+    }
+  ]
+}

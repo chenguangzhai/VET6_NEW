@@ -12,7 +12,7 @@
   *   node1_report()          NODE1：取传感器数据 -> 组 {"Temp","Hum","ILL","SMOKE"} -> 上报
   *   node2_report()          NODE2：把电机状态 0/-1/1/2 组成 {"motor":"x"} -> 回报
   *   gw_publish()            GATEWAY：把节点的 JSON 转成 [{id,value}] 属性数组 -> MQTT
-  *   Role_ApplyDownlink()    GATEWAY：解析下行 led/com0/motor，控制调光/继电器/转发电机
+  *   Role_ApplyDownlink()    GATEWAY：解析旧数组/自定义下行（led/com0/motor/buzzer，按 target 路由）
   *   Role_Init()             各角色初始化入口，由 main() 调用
   *   Role_Task()             各角色周期任务，由主循环每圈调用
   *
@@ -23,13 +23,13 @@
   *     {"Temp":"25.2","Hum":"54.1","ILL":"12345","SMOKE":"678"} 经 LoRa255 上报。
   *
   *   NODE2（电机节点，官方 NODE_2）：
-  *     LoRa 收 {"cmd":"motor","value":"x"} → 0xFA 协议控步进；
+  *     LoRa 收 {"cmd":"motor","value":"x"} → 0xFA 协议控步进；{"cmd":"buzzer",...} → 蜂鸣器；
   *     ADC 按键 UP=回零 / DOWN=急停 / LEFT=左位 / RIGHT=右位；
   *     状态变化时回报 {"motor":"0"}（0=HOME/-1=左/1=右/2=FAULT）。
   *
   *   GATEWAY（网关，官方 exp13-网关 main.c）：
   *     LoRa 收节点 JSON → 攒 5s → cJSON 数组 → 4G/MQTT property/post；
-  *     平台下行 function/get → led/com0 本地执行，motor 转发给电机节点。
+  *     平台下行 function/get → led/com0 本地执行，motor/buzzer 按 target 转发节点。
   */
 #include "role.h"
 
@@ -55,6 +55,9 @@
 #include "json_util.h"
 #include "cloud_payload.h"          /* 上云 payload 适配层（官方数组/扁平网页，格式开关 CLOUD_PAYLOAD_MODE） */
 #include "pwm_light.h"              /* 网关 led 控制的是 PA0 可调灯（TIM2_CH1） */
+#include "buzzer.h"                  /* 蜂鸣器下行命令（PC9，高电平响）：响 10 秒自动停 */
+#include "dl_custom.h"               /* 配置生成器生成的命令表查询 / 手写 handler 分发 */
+#include "dl_gen.h"                  /* DL_FIELD_* / DL_CMD_* / 预设值宏（由配置生成器生成） */
 #include <stdlib.h>                 /* strtol：下行亮度百分比 */
 
 #if LINK_USE_BLE
@@ -131,6 +134,40 @@ static bool role_uplink(const char *json)
     }
     printf("[TX] %s not ready, drop %s\r\n", RadioLink_ModName(m), json);
     return false;
+}
+
+/* ==================== 蜂鸣器下行命令（三个角色共用） ==================== */
+
+/**
+  * 函    数：执行蜂鸣器下行值，"1" 响（10 秒自动停），其它（"0"）停
+  * 参    数：value 已由 Json_ParseCommand 校验过的 "0"/"1"
+  * 返 回 值：无
+  * 注    意：响用现成的 Buzzer_Beep(DL_BUZZER_PRESET_ONMS,...,1) 非阻塞节拍，由 main 的 Buzzer_Task 推进；
+  *           响/停值、自动停时间来自配置生成器（User/dl_gen.h 的 DL_BUZZER_PRESET_* 宏，均为字符串）。
+  *           BOARD_HAS_BUZZER=0 时只打日志不操作（Buzzer_Init 没跑，硬件不会响）。
+  */
+static void role_buzzer_apply(const char *value)
+{
+    bool on = (value != NULL) && (strcmp(value, DL_BUZZER_PRESET_ON) == 0);
+
+#if BOARD_HAS_BUZZER
+    if (on)
+    {
+        uint16_t on_ms = (uint16_t)atoi(DL_BUZZER_PRESET_ONMS);
+
+        Buzzer_Beep(on_ms, 1000U, 1U);
+        printf("[ROLE] %s buzzer ON (auto off %ums)\r\n",
+               Role_Name(), (unsigned)on_ms);
+    }
+    else
+    {
+        Buzzer_Off();
+        printf("[ROLE] %s buzzer OFF\r\n", Role_Name());
+    }
+#else
+    (void)on;
+    printf("[ROLE] %s buzzer ignored (BOARD_HAS_BUZZER=0)\r\n", Role_Name());
+#endif
 }
 
 /* ==================== 蓝牙主从备用演示（LINK_USE_BLE=1） ==================== */
@@ -512,13 +549,85 @@ static void node1_report(void)
   * 函    数：NODE1 收到 LoRa/ZigBee JSON 的处理入口
   * 参    数：json 收到的一帧文本；len 字节数
   * 返 回 值：无
-  * 注    意：采集节点只负责上报，不下发控制，所以直接忽略任何下行。
-  */
+ * 注    意：2026-12-17 起支持自定义格式的蜂鸣器命令；只执行 target=n1 或 all 的命令。
+ */
 void Role_OnLoRaRx(const char *json, uint16_t len)
 {
-    /* 采集节点只上报；收到什么都忽略（官方节点也不处理下行） */
-    (void)json;
-    (void)len;
+    json_cmd_t cmd;
+
+    if ((json == NULL) || (len == 0U))
+    {
+        return;
+    }
+
+    if (Json_ParseCommand(json, &cmd))
+    {
+        const char *target = (cmd.target[0] != '\0') ? cmd.target
+                                                      : DlCustom_DefaultTarget(cmd.cmd);
+        const dl_cmd_desc_t *desc = DlCustom_Find(cmd.cmd);
+
+        if ((DL_CMD_BUZZER[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_BUZZER) == 0))
+        {
+            if ((strcmp(target, "n1") == 0) || (strcmp(target, "all") == 0))
+            {
+                printf("[ROLE] NODE1 rx buzzer value=%s\r\n", cmd.value);
+                role_buzzer_apply(cmd.value);
+            }
+            else
+            {
+                printf("[ROLE] NODE1 rx buzzer target=%s ignore\r\n",
+                       (target[0] != '\0') ? target : "(none)");
+            }
+            return;
+        }
+        if ((desc != NULL) && (desc->handler != NULL))
+        {
+            /* 手写 handler 的命令：只执行发给 NODE1（或 all）的 */
+            if ((strcmp(target, "n1") == 0) || (strcmp(target, "all") == 0))
+            {
+                printf("[ROLE] NODE1 rx custom cmd=%s value=%s\r\n", cmd.cmd, cmd.value);
+                if (!DlCustom_Dispatch(&cmd, json))
+                {
+                    printf("[ROLE] NODE1 custom %s handler failed\r\n", cmd.cmd);
+                }
+            }
+            else
+            {
+                printf("[ROLE] NODE1 rx custom cmd=%s target=%s ignore\r\n", cmd.cmd, target);
+            }
+            return;
+        }
+        return;                 /* 其它内置命令不归 NODE1，安静忽略 */
+    }
+
+    /* 非 cmd 对象：可能是别家周期上报的 JSON，静默忽略，避免刷屏。 */
+}
+
+/**
+  * 函    数：把 ZigBee 收到的一帧原始字节转成字符串后交给同一套下行处理
+  * 参    数：data 原始负载；len 字节数
+  * 返 回 值：无
+  * 注    意：与 NODE2 的 node2_zigbee_rx 相同做法；含 0x00 或超过 ZigBee 帧长直接丢。
+  */
+static void node1_zigbee_rx(const uint8_t *data, uint16_t len)
+{
+    char buf[ZIGBEE_USER_MAX + 1U];
+    uint16_t i;
+
+    if ((data == NULL) || (len == 0U) || (len > ZIGBEE_USER_MAX))
+    {
+        return;
+    }
+    for (i = 0U; i < len; i++)
+    {
+        if (data[i] == 0U)
+        {
+            return;
+        }
+        buf[i] = (char)data[i];
+    }
+    buf[len] = '\0';
+    Role_OnLoRaRx(buf, len);
 }
 
 /**
@@ -557,6 +666,7 @@ void Role_Init(void)
 
     LoRa_Init();                /* LoRa255 配置 + JSON 透传 */
     LoRa_SetRxHandler(Role_OnLoRaRx);
+    RadioLink_SetRxHandler(RL_MOD_ZIGBEE, node1_zigbee_rx);   /* ZigBee 下的蜂鸣器下行也走同一套解析 */
 
     printf("[ROLE] NODE1 report=%ums\r\n", (unsigned)ROLE_NODE_REPORT_MS);
 #endif
@@ -722,15 +832,72 @@ void Role_OnAdcKey(uint8_t key_code)
   * 函    数：NODE2 收到 LoRa/ZigBee 下行命令的处理入口
   * 参    数：json 文本帧；len 字节数
   * 返 回 值：无
-  * 注    意：只识别网关转发的 {"cmd":"motor","value":"x"}，其他帧打印后忽略。
+  * 注    意：识别 motor（0/-1/1/2）和 buzzer（0/1）；motor 缺 target 视为旧格式仍认，
+  *           buzzer 必须 target=n2 或 all 才执行。
   */
 void Role_OnLoRaRx(const char *json, uint16_t len)
 {
+    json_cmd_t cmd;
     char value[JSON_VAL_MAX];
 
     if ((json == NULL) || (len == 0U))
     {
         return;
+    }
+
+    /* 自定义格式：{"cmd":"motor|buzzer","value":"x","target":"n2|all|..."} */
+    if (Json_ParseCommand(json, &cmd))
+    {
+        const char *target = (cmd.target[0] != '\0') ? cmd.target
+                                                      : DlCustom_DefaultTarget(cmd.cmd);
+        const dl_cmd_desc_t *desc = DlCustom_Find(cmd.cmd);
+
+        if ((DL_CMD_MOTOR[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_MOTOR) == 0))
+        {
+            if ((cmd.target[0] == '\0') || (strcmp(target, "n2") == 0) ||
+                (strcmp(target, "all") == 0))
+            {
+                printf("[ROLE] NODE2 rx motor value=%s\r\n", cmd.value);
+                (void)ServoMotor_HandleValue(cmd.value);
+            }
+            else
+            {
+                printf("[ROLE] NODE2 rx motor target=%s ignore\r\n", target);
+            }
+            return;
+        }
+        if ((DL_CMD_BUZZER[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_BUZZER) == 0))
+        {
+            if ((strcmp(target, "n2") == 0) || (strcmp(target, "all") == 0))
+            {
+                printf("[ROLE] NODE2 rx buzzer value=%s\r\n", cmd.value);
+                role_buzzer_apply(cmd.value);
+            }
+            else
+            {
+                printf("[ROLE] NODE2 rx buzzer target=%s ignore\r\n",
+                       (target[0] != '\0') ? target : "(none)");
+            }
+            return;
+        }
+        if ((desc != NULL) && (desc->handler != NULL))
+        {
+            /* 手写 handler 的命令：只执行发给 NODE2（或 all）的 */
+            if ((strcmp(target, "n2") == 0) || (strcmp(target, "all") == 0))
+            {
+                printf("[ROLE] NODE2 rx custom cmd=%s value=%s\r\n", cmd.cmd, cmd.value);
+                if (!DlCustom_Dispatch(&cmd, json))
+                {
+                    printf("[ROLE] NODE2 custom %s handler failed\r\n", cmd.cmd);
+                }
+            }
+            else
+            {
+                printf("[ROLE] NODE2 rx custom cmd=%s target=%s ignore\r\n", cmd.cmd, target);
+            }
+            return;
+        }
+        return;                 /* led/com0 等内置命令不归 NODE2 */
     }
 
     /* 网关发来 {"cmd":"motor","value":"1"}，交给电机模块解析 "0"/"1"/"2"/"3" */
@@ -926,46 +1093,33 @@ int Role_SelfTest(void)
 
 /* 网关缓存最近一帧节点数据：NODE1 一条、NODE2 一条，最多两条一起发 */
 #define GW_NODE_SLOT_MAX    2U
+#define GW_SLOT_NODE1       0U
+#define GW_SLOT_NODE2       1U
 #define GW_ITEM_MAX         JSON_BUF_SMALL
 
 static char     s_gw_node[GW_NODE_SLOT_MAX][GW_ITEM_MAX];
 static bool     s_gw_node_used[GW_NODE_SLOT_MAX];
+static bool     s_gw_dirty;
 static uint32_t s_gw_pub_ms;
 static uint32_t s_gw_pub_ok;
 static uint32_t s_gw_pub_err;
 
 /**
-  * 函    数：把收到的节点 JSON 放进网关缓存槽（去重，最多保留两路节点数据）
+  * 函    数：把收到的节点 JSON 放进网关缓存槽（每路节点只保留最新一帧）
   * 参    数：json 节点上报的原始 JSON 字符串（NUL 结尾）
   * 返 回 值：无
-  * 注    意：与已有槽完全相同的内容直接忽略；有空槽用空槽，两槽都满就覆盖 0 号槽。
+  * 注    意：按字段区分节点：含 "motor" 的进 NODE2 槽，其余进 NODE1 槽；
+  *           每次都覆盖该节点自己的槽，不保留历史帧。即使内容相同也置 dirty，
+  *           因为每一帧都是节点心跳，网页要靠新 MQTT 报文判断设备在线。
   *           这里不做 JSON 合法性校验，调用方保证传入的是完整文本帧。
   */
 static void gw_store(const char *json)
 {
-    uint8_t i;
-    uint8_t slot = GW_NODE_SLOT_MAX;
-
-    for (i = 0U; i < GW_NODE_SLOT_MAX; i++)
-    {
-        if (s_gw_node_used[i] && (strcmp(s_gw_node[i], json) == 0))
-        {
-            return;                     /* 完全重复，忽略 */
-        }
-        if (!s_gw_node_used[i] && (slot == GW_NODE_SLOT_MAX))
-        {
-            slot = i;
-        }
-    }
-
-    if (slot == GW_NODE_SLOT_MAX)
-    {
-        /* 槽满了：覆盖最老的（0 号），保证新数据不丢 */
-        slot = 0U;
-    }
+    uint8_t slot = (strstr(json, "\"motor\"") != NULL) ? GW_SLOT_NODE2 : GW_SLOT_NODE1;
 
     (void)snprintf(s_gw_node[slot], sizeof(s_gw_node[slot]), "%s", json);
     s_gw_node_used[slot] = true;
+    s_gw_dirty = true;
 }
 
 /**
@@ -1014,8 +1168,8 @@ static bool role_cloud_send(const char *payload)
   * 函    数：把网关缓存的节点 JSON 组装为平台属性数组并经 4G/MQTT 上报
   * 参    数：无
   * 返 回 值：无
-  * 注    意：没有缓存数据时不上报空数组；4G 未就绪时保留缓存等下次；
-  *           发布队列满时计入 s_gw_pub_err，下一个周期重试。
+  * 注    意：只在新数据置 dirty 后才上报；没有缓存数据时不上报空数组；
+  *           云未就绪或发布队列满时保留 dirty，下一个周期重试；成功入队后清 dirty。
   */
 static void gw_publish(void)
 {
@@ -1023,6 +1177,11 @@ static void gw_publish(void)
     uint8_t n = 0U;
     uint8_t i;
     char arr[JSON_BUF_GATEWAY];
+
+    if (!s_gw_dirty)
+    {
+        return;                         /* 没有新帧，不重复发旧缓存 */
+    }
 
     for (i = 0U; i < GW_NODE_SLOT_MAX; i++)
     {
@@ -1065,6 +1224,7 @@ static void gw_publish(void)
 
     if (role_cloud_send(arr))
     {
+        s_gw_dirty = false;
         s_gw_pub_ok++;
         printf("[ROLE] GATEWAY tx %s\r\n", arr);
     }
@@ -1103,7 +1263,7 @@ static void gw_report_state(const char *id, unsigned value)
   * 函    数：GATEWAY 收到节点 LoRa JSON 的处理入口
   * 参    数：json 节点上报文本；len 字节数
   * 返 回 值：无
-  * 注    意：先存入网关缓存；若 4G 已就绪则立刻发布，未就绪等 5s 兜底任务再发。
+  * 注    意：先存入该节点最新一帧并置 dirty；若云已就绪则立刻发布，未就绪等 5s 兜底任务再发。
   */
 void Role_OnLoRaRx(const char *json, uint16_t len)
 {
@@ -1114,8 +1274,8 @@ void Role_OnLoRaRx(const char *json, uint16_t len)
     printf("[ROLE] GATEWAY rx %.*s\r\n", (int)len, json);
     gw_store(json);
 
-    /* 官方是"收到一帧就发一帧"，不是攒 5s 批量：平台侧节点数据刷新才跟得上。
-       5s 定时器保留作兜底（上云未就绪时先缓存，连上后补发）。 */
+    /* 每路只保留最新一帧：收到即发当前最新包；5s 定时器只在 dirty（未发成功/
+       云未就绪）时重试，不再反复重发旧缓存。 */
     if (role_cloud_ready())
     {
         gw_publish();
@@ -1123,14 +1283,92 @@ void Role_OnLoRaRx(const char *json, uint16_t len)
 }
 
 /**
-  * 函    数：解析并执行网关下行命令（led 调光 / com0 继电器 / motor 转发）
-  * 参    数：json 平台下发的一帧 JSON（数组或扁平对象，由 json_util 兼容）
+  * 函    数：执行 led 下行（可调灯 PWM 亮度 0~100）
+  * 参    数：value 已校验的亮度字符串
   * 返 回 值：无
-  * 注    意：led 是 0~100 亮度（不是开关）；com0 1=吸合；motor 不本地执行，
-  *           经当前 LoRa/ZigBee 链路转发给电机节点；识别失败只打印不动作。
+  */
+static void gw_apply_led(const char *value)
+{
+    long br = strtol(value, NULL, 10);
+    uint8_t pct;
+
+    if (br < 0L)
+    {
+        br = 0L;
+    }
+    if (br > 100L)
+    {
+        br = 100L;
+    }
+    pct = (uint8_t)br;
+    PwmLight_Set(pct);
+    printf("[ROLE] GATEWAY downlink led=%u%%\r\n", (unsigned)pct);
+    gw_report_state("led", pct);   /* 官方回传执行结果，平台开关状态才闭环 */
+}
+
+/**
+  * 函    数：执行 com0 下行（RS485 继电器吸合/断开，带失败时读回 DO）
+  * 参    数：value "1" 吸合 / "0" 断开
+  * 返 回 值：无
+  */
+static void gw_apply_com0(const char *value)
+{
+    /* 官方语义：com0 "1" = 吸合（ON），"0" = 断开 */
+    bool on = (value[0] == '1');
+    bool accepted = Sensor_RelayWrite(0U, on);
+
+    /* 写队列满/RS485 忙时不能上报"意图态"：平台会显示已开关而继电器没动。
+       官方例程是"写 → 读回 DO → 报读回值"，这里至少做到失败时报读回值并留日志。 */
+    if (!accepted)
+    {
+        /* Sensor_RelayReadDO() 只是"提交一次读事务"，拿不到电平；缓存值要靠 Sensor_RelayDO() */
+        bool actual = Sensor_RelayDO();
+
+        printf("[ROLE] GATEWAY com0=%s write busy, DO still %s\r\n",
+               on ? "ON" : "OFF", actual ? "ON" : "OFF");
+        gw_report_state("com0", actual ? 1U : 0U);
+    }
+    else
+    {
+        printf("[ROLE] GATEWAY downlink com0=%s (relay %s)\r\n",
+               value, on ? "ON" : "OFF");
+        gw_report_state("com0", on ? 1U : 0U);
+    }
+}
+
+/**
+  * 函    数：把自定义命令经当前 LoRa/ZigBee 链路转发给节点
+  * 参    数：cmd_name 命令名；value 值；target gw/n1/n2/all
+  * 返 回 值：true = 已交给 driver 入队；false = 组包/发送失败
+  */
+static bool gw_send_cmd(const char *cmd_name, const char *value, const char *target)
+{
+    char cmd[64];
+    uint16_t n = CloudPayload_BuildCommand(cmd_name, value, target, cmd, (uint16_t)sizeof(cmd));
+
+    /* 走 role_uplink 而不是 LoRa_SendMotorCommand：切到 ZigBee 后也要能转发 */
+    if ((n == 0U) || !role_uplink(cmd))
+    {
+        return false;
+    }
+    printf("[ROLE] GATEWAY forward cmd=%s value=%s target=%s\r\n", cmd_name, value, target);
+    return true;
+}
+
+/**
+  * 函    数：解析并执行网关下行命令
+  * 参    数：json 平台下发的一帧 JSON
+  * 返 回 值：无
+  * 注    意：支持两套格式：
+  *   旧官方数组/扁平对象：[{"id":"led","value":"50"}] / {"led":"50"}（保持兼容）
+  *   新自定义对象：{"cmd":"buzzer","value":"1","target":"n2"}
+  *     target: gw/n1/n2/all，缺省 gw；led/com0 只给 gw（all 也可），motor 给 n2/all；
+  *     buzzer 给 gw（网关自己）、n1/n2/all（经 LoRa 广播，节点按 target 过滤）。
+  *   led 是 0~100 亮度（不是开关）；com0 1=吸合；motor 不本地执行。
   */
 static void Role_ApplyDownlink(const char *json)
 {
+    json_cmd_t cmd;
     char led[JSON_VAL_MAX];
     char com0[JSON_VAL_MAX];
     char motor[JSON_VAL_MAX];
@@ -1141,6 +1379,101 @@ static void Role_ApplyDownlink(const char *json)
         return;
     }
 
+    /* ===== 新自定义命令格式：{"cmd":"...","value":"...","target":"..."} ===== */
+    if (CloudPayload_ParseCommand(json, &cmd))
+    {
+        const char *target = (cmd.target[0] != '\0') ? cmd.target
+                                                      : DlCustom_DefaultTarget(cmd.cmd);
+        const dl_cmd_desc_t *desc;
+
+        if ((DL_CMD_LED[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_LED) == 0))
+        {
+            if ((strcmp(target, "gw") == 0) || (strcmp(target, "all") == 0))
+            {
+                gw_apply_led(cmd.value);
+            }
+            else
+            {
+                printf("[ROLE] GATEWAY led target=%s unsupported\r\n", target);
+            }
+            return;
+        }
+
+        if ((DL_CMD_COM0[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_COM0) == 0))
+        {
+            if ((strcmp(target, "gw") == 0) || (strcmp(target, "all") == 0))
+            {
+                gw_apply_com0(cmd.value);
+            }
+            else
+            {
+                printf("[ROLE] GATEWAY com0 target=%s unsupported\r\n", target);
+            }
+            return;
+        }
+
+        if ((DL_CMD_MOTOR[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_MOTOR) == 0))
+        {
+            if ((strcmp(target, "n2") == 0) || (strcmp(target, "all") == 0))
+            {
+                if (!gw_send_cmd(cmd.cmd, cmd.value, target))
+                {
+                    printf("[ROLE] GATEWAY motor fwd busy, drop\r\n");
+                }
+            }
+            else
+            {
+                printf("[ROLE] GATEWAY motor target=%s unsupported\r\n", target);
+            }
+            return;
+        }
+
+        if ((DL_CMD_BUZZER[0] != '\0') && (strcmp(cmd.cmd, DL_CMD_BUZZER) == 0))
+        {
+            bool local = (strcmp(target, "gw") == 0) || (strcmp(target, "all") == 0);
+            bool remote = (strcmp(target, "n1") == 0) || (strcmp(target, "n2") == 0) ||
+                          (strcmp(target, "all") == 0);
+
+            if (local)
+            {
+                printf("[ROLE] GATEWAY downlink buzzer=%s\r\n", cmd.value);
+                role_buzzer_apply(cmd.value);
+            }
+            if (remote && !gw_send_cmd(cmd.cmd, cmd.value, target))
+            {
+                printf("[ROLE] GATEWAY buzzer fwd busy, drop\r\n");
+            }
+            return;
+        }
+
+        /* 自定义命令：生成表里有手写 handler 的才执行 */
+        desc = DlCustom_Find(cmd.cmd);
+        if ((desc != NULL) && (desc->handler != NULL))
+        {
+            bool local = (strcmp(target, "gw") == 0) || (strcmp(target, "all") == 0);
+            bool remote = (strcmp(target, "n1") == 0) || (strcmp(target, "n2") == 0) ||
+                          (strcmp(target, "all") == 0);
+
+            if (local)
+            {
+                printf("[ROLE] GATEWAY downlink custom cmd=%s value=%s\r\n", cmd.cmd, cmd.value);
+                if (!DlCustom_Dispatch(&cmd, json))
+                {
+                    printf("[ROLE] GATEWAY custom %s handler failed\r\n", cmd.cmd);
+                }
+            }
+            if (remote && !gw_send_cmd(cmd.cmd, cmd.value, target))
+            {
+                printf("[ROLE] GATEWAY %s fwd busy, drop\r\n", cmd.cmd);
+            }
+            return;
+        }
+
+        printf("[ROLE] GATEWAY downlink unknown: %s\r\n", json);
+        return;
+    }
+
+    /* ===== 旧官方数组 / 扁平对象（保持兼容） ===== */
     led[0] = '\0';
     com0[0] = '\0';
     motor[0] = '\0';
@@ -1154,64 +1487,18 @@ static void Role_ApplyDownlink(const char *json)
 
     if (led[0] != '\0')
     {
-        /* 官方语义：led 是"可调灯亮度"0~100（EC600M.c 里 TIM_SetCompare1(TIM2, 100-b)*10），
-           不是开关量，也不是板载 LED。本工程的可调灯就是 PA0/TIM2_CH1。 */
-        long br = strtol(led, NULL, 10);
-        uint8_t pct;
-
-        if (br < 0L)
-        {
-            br = 0L;
-        }
-        if (br > 100L)
-        {
-            br = 100L;
-        }
-        pct = (uint8_t)br;
-        PwmLight_Set(pct);
-        printf("[ROLE] GATEWAY downlink led=%u%%\r\n", (unsigned)pct);
-
-        /* 官方回传执行结果，平台开关状态才闭环 */
-        gw_report_state("led", pct);
+        gw_apply_led(led);
     }
 
     if (com0[0] != '\0')
     {
-        /* 官方语义：com0 "1" = 吸合（ON），"0" = 断开 */
-        bool on = (com0[0] == '1');
-        bool accepted = Sensor_RelayWrite(0U, on);
-
-        /* 写队列满/RS485 忙时不能上报"意图态"：平台会显示已开关而继电器没动。
-           官方例程是"写 → 读回 DO → 报读回值"，这里至少做到失败时报读回值并留日志。 */
-        if (!accepted)
-        {
-            /* Sensor_RelayReadDO() 只是"提交一次读事务"，拿不到电平；缓存值要靠 Sensor_RelayDO() */
-            bool actual = Sensor_RelayDO();
-
-            printf("[ROLE] GATEWAY com0=%s write busy, DO still %s\r\n",
-                   on ? "ON" : "OFF", actual ? "ON" : "OFF");
-            gw_report_state("com0", actual ? 1U : 0U);
-        }
-        else
-        {
-            printf("[ROLE] GATEWAY downlink com0=%s (relay %s)\r\n",
-                   com0, on ? "ON" : "OFF");
-            gw_report_state("com0", on ? 1U : 0U);
-        }
+        gw_apply_com0(com0);
     }
 
     if (motor[0] != '\0')
     {
-        /* 电机命令转发给电机节点，网关自己不驱动电机 */
-        char cmd[48];
-        uint16_t cn = Json_BuildMotorCmd(motor, cmd, (uint16_t)sizeof(cmd));
-
-        /* 走 role_uplink 而不是 LoRa_SendMotorCommand：切到 ZigBee 后也要能转发 */
-        if ((cn != 0U) && role_uplink(cmd))
-        {
-            printf("[ROLE] GATEWAY forward motor=%s\r\n", motor);
-        }
-        else
+        /* 旧官方 motor 命令仍转发给 NODE2；新格式带 target，老节点忽略多余字段 */
+        if (!gw_send_cmd(DL_CMD_MOTOR, motor, "n2"))
         {
             printf("[ROLE] GATEWAY motor fwd busy, drop\r\n");
         }
@@ -1270,7 +1557,7 @@ static void Role_OnLinkDownlink(const uint8_t *data, uint16_t len)
   * 函    数：ZigBee 上行回调（节点上报传感器 JSON 时与 LoRa 收帧同路处理）
   * 参    数：data 原始负载；len 字节数
   * 返 回 值：无
-  * 注    意：只接受首字节是 '{' 的 JSON 文本；先缓存，4G 就绪时立即发布。
+  * 注    意：只接受首字节是 '{' 的 JSON 文本；先覆盖该节点最新一帧，云就绪时立即发布。
   */
 static void Role_OnZigbeeRx(const uint8_t *data, uint16_t len)
 {
@@ -1381,7 +1668,7 @@ void Role_Init(void)
   * 参    数：无
   * 返 回 值：无
   * 注    意：轮询 RS485 继电器和 Modbus；按当前 owner 调 LoRa_Task/Cell_Task；
-  *           每 ROLE_GATEWAY_PUB_MS 兜底发布一次缓存的节点数据。
+  *           每 ROLE_GATEWAY_PUB_MS 仅在 dirty（未发成功/云未就绪）时重试发布最新数据。
   */
 void Role_Task(void)
 {

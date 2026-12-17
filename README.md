@@ -93,7 +93,7 @@ SysTick 推动。
 | 4G MQTT | `CELL_MQTT_HOST/PORT/CLIENT_ID/USER/PASS/PUB_TOPIC/SUB_TOPIC` | 服务器、账号/设备名、上下行 Topic |
 | LoRa | `LORA_NETWORK_ID` | 24 位网络 ID，节点与网关一致 |
 | 云出口 | `CLOUD_VIA_WIFI` | 优先级 WiFi > NB > 4G：1=WiFi ESP-12F；0 时若 `LINK_USE_NB=1`→NB-IoT 备用，否则 4G EC600M。三条路发同一份 payload、同一 broker/topic |
-| 上云格式 | `CLOUD_PAYLOAD_MODE` | 0=官方实验13 属性数组（默认）；1=旧网页扁平格式。协议适配层在 `Application/Middle/CloudPayload/cloud_payload.c` |
+| 上云格式 | `CLOUD_PAYLOAD_MODE` | 0=官方实验13 属性数组（默认）；1=旧网页扁平格式；2=配置生成器自定义上行。协议适配层在 `Application/Middle/CloudPayload/cloud_payload.c` |
 | WiFi（STA） | `ESP12_STA_SSID/PWD`、`ESP12_TCP_SERVER_IP/PORT` | 热点名/密码、TCP 地址（AP 已从驱动删除，只剩 STA） |
 | 调试 | `WIFI_AT_PASSTHROUGH` | 1=USART1↔USART2 串口 AT 透传桥（官方实验 7-1 口径），跳过业务；默认 0 |
 | 板载外设 / 屏蔽 | `BOARD_HAS_FLASH` / `BOARD_HAS_RTC` / `BOARD_HAS_LCD` / `BOARD_HAS_TOUCH` / `BOARD_HAS_CAN` / `BOARD_HAS_BUZZER` / `BOARD_HAS_RC522` / `BOARD_HAS_WIFI` / `BOARD_HAS_4G` | 本节点有没有接这些板载外设：1=有（默认，VET6 板）；0=没接/要屏蔽 → 不初始化、不跑 Task。`BOARD_HAS_WIFI=0`/`BOARD_HAS_4G=0` 即屏蔽对应无线云出口（见 5.4） |
@@ -216,15 +216,73 @@ PC 串口助手 115200 直接发 AT 看原始回应。注意透传模式不调 `
 | `CloudPayload_BuildUplink(items,n,buf,cap)` | 把网关缓存的节点 JSON 组为上行 payload |
 | `CloudPayload_BuildState(id,value,buf,cap)` | 组下行执行后的状态回传 payload |
 | `CloudPayload_ParseDownlink(json,led,com0,motor,cap)` | 解析平台下发命令 |
+| `CloudPayload_ParseCommand(json,&cmd)` | 解析自定义命令 `{"cmd","value","target"}` |
+| `CloudPayload_BuildCommand(cmd,value,target,buf,cap)` | 组自定义命令（网关转发节点用） |
 
 `CLOUD_PAYLOAD_MODE`（`CompetitionConfig.h`）选格式：
 - `0`（默认）：官方实验 13 属性数组 `[{"id":"Temp","value":"25.2"},...]`，状态回传 `[{"id":"led","value":"50"}]`；
 - `1`：旧自建网页 `Tools/Web/index.html` 的扁平格式 `{"device_id":1,"temp":25.2,"humi":60.0,"light":520,"smoke":100}`，
   状态回传 `{"led":50}`；下行两种形状都兼容（都走 `Json_ParseDownlink`）。
+- `2`：配置生成器自定义上行。页面「自定义上行数据」表单保存到 `User/uplink_custom.json`，生成
+  `User/uplink_gen.h/.c`；`Application/Middle/CloudPayload/uplink_custom.c` 按字段表组 `array`（官方属性数组）
+  或 `object`（扁平对象）。第一版只映射节点已上报字段，不新增传感器采集；`node=gw` 目前没有纳入周期上行缓存。
 
 **现场真遇到新协议时**：在 `cloud_payload.c` 里加一个 `#elif CLOUD_PAYLOAD_MODE == N` 分支（或改现有分支），
 把 `CLOUD_PAYLOAD_MODE` 改成 N，Rebuild 即可；`role.c`、4G、WiFi 传输层都不用动。
 如果只是 **broker/Topic/账号** 变：只改 `CELL_MQTT_*`，不用碰适配层。
+
+**2026-12-17 16:xx 自定义上行数据第一版**：VET6 配置生成器新增「自定义上行数据（JSON）」区，
+`<input list>` 可手输；配置源字段（`Temp/Hum/ILL/SMOKE/motor`）、输出字段名、类型（`string/number`）、默认值、
+节点来源（`any/n1/n2/gw`）。保存到 `User/uplink_custom.json`，生成 `uplink_gen.h/.c` 和 `uplink_web_config.js`；
+`server.ps1` 新增 `GET /api/uplinkcfg`、`POST /api/uplinkwrite`（备份/回读/白名单）。固件新增
+`Application/Middle/CloudPayload/uplink_custom.c/.h`，`CLOUD_PAYLOAD_MODE=2` 时调用。宿主测试新增
+`test_cloud_payload_mode2` 14/14；模式 2 默认生成配置与 mode0 输出逐字节一致。Keil：`CUSTOMUPLINK_DEFAULT_GATEWAY_WIFI`
+90544/6772/472/30992、`CUSTOMUPLINK_MODE2_GATEWAY_WIFI` 91180/6880/472/30992，均 0 Error/0 Warning。
+**未上板**；切换 MODE=2 前先在配置页确认「启用自定义上行」，保存宏，Rebuild，烧录。
+
+#### 5.3.1 自定义下行命令（2026-12-17）
+
+在旧官方属性数组之外，新增统一对象格式（旧格式仍兼容）：
+
+```json
+{"cmd":"buzzer","value":"1","target":"n2"}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `cmd` | `buzzer` 蜂鸣器 / `led` 可调灯 / `com0` 继电器 / `motor` 电机 |
+| `value` | 字符串（数字也接受）；buzzer `"1"` 响、`"0"` 停；led 0~100；com0 0/1；motor `-1/0/1/2` |
+| `target` | `gw` 网关 / `n1` NODE1 / `n2` NODE2 / `all` 三块一起；**不写默认 `gw`** |
+
+- `led`/`com0` 只有网关有，`target` 用 `gw`（或 `all`）；`motor` 用 `n2`（或 `all`）。
+- `buzzer`：`gw` 只响网关；`n1/n2` 转发 LoRa（JSON `{"cmd":"buzzer","value":"1","target":"n2"}`），
+  两个节点都收到但按 `target` 只有匹配的节点（或 `all`）执行；`all` 网关自己也响并广播。
+  蜂鸣器在 PC9、高电平响；`"1"` 由 `Buzzer_Beep(10000,1000,1)` 响 **10 秒自动停**，防断网漏发 `"0"`；
+  `"0"` 立即停。三个固件都要 `BOARD_HAS_BUZZER=1`，否则只打印 `buzzer ignored (BOARD_HAS_BUZZER=0)`。
+- `NODE1` 增加 `Role_OnLoRaRx()` 的蜂鸣器解析与 ZigBee 接收回调 `node1_zigbee_rx`；`NODE2` 的
+  `Role_OnLoRaRx()` 在 motor 之外加 buzzer，motor 缺 target 的旧格式仍认（按 NODE2 处理）。
+- 网页 `网页/index (2).html` 的「手动控制」下方新增「自定义下行」面板：目标节点、命令、参数下拉 +
+  可编辑 JSON 文本框 + 「发送」/「重新生成」，发到同一个 `/152/ZNWLSXYJPT01/function/get`；
+  选择记 `localStorage`（`qh_custom_downlink_v1`）。
+- 验证（2026-12-17，未上板）：宿主 `test_json_cmd` 48/48，其余回归全过；
+  Keil 显式传 `BOARD_HAS_BUZZER=1`：GATEWAY_WIFI 89932/6688/472/30992、NODE1 85536/6760/464/29592、
+  NODE2 84808/6764/464/28904，均 0 Error/0 Warning（产物 `build/release/VET6_StdPeriph_DLCMD_*.hex`）；
+  当前默认 `BOARD_HAS_BUZZER=0` 的配置也 0/0（89648/6688/472/30992）。网页脚本 `node --check` 通过且模拟 DOM 测过 JSON 生成。
+
+**2026-12-17 15:xx 配置生成器可编辑自定义下行**（`tools/config_editor/index.html`）：新增「自定义下行协议」区，
+所有下拉框是 `<input list>` 可手输。字段名 / 默认目标 / 命令表（命令名、handler、默认目标、允许值、预设值）
+保存到 `User/dl_custom.json`，并生成 `User/dl_gen.h`、`User/dl_gen.c`、`User/dl_actions.c`（只在不存在时生成 stub，
+不覆盖手写）和 `User/dl_web_config.js`（监控网页的自定义下行面板读它）。固件新增
+`Application/Middle/Downlink/dl_custom.c/.h`：`g_dl_cmds[]` 由 `dl_gen.c` 生成；`Json_ParseCommand()` /
+`Json_BuildCommand()` 的字段名改用 `DL_FIELD_*` 宏；内置 buzzer/led/com0/motor 名改用 `DL_CMD_*` 宏；
+自定义命令由 `DlCustom_Dispatch()` 调 `dl_actions.c` 的手写 handler（`bool DlCmd_xxx(const json_cmd_t*, const char*)`）。
+`role.c` 的网关/NODE1/NODE2 下行都先按 target / 每命令默认目标过滤，再按宏走内置或 `dl_custom`。
+`server.ps1` 新增 GET `/api/dlcfg`、POST `/api/dlwrite`（限定 User 下 5 个文件，写入前备份/写后回读，`dl_actions.c` 已存在则跳过）。
+`BOARD_HAS_BUZZER=1` 下的蜂鸣器响/停值、自动停毫秒来自 `DL_BUZZER_PRESET_*`（字符串宏）。
+Keil 三组重编 0/0：`CUSTOMDL_GATEWAY_WIFI` 90544/6760/472/30992、`NODE1` 86044/6832/464/29592、
+`NODE2` 85324/6836/464/28904（产物 `build/release/VET6_StdPeriph_CUSTOMDL_*.hex`）。宿主测试新增 `test_dl_custom` 5/5，
+`test_json_cmd` 52/52；配置生成器可用 Node 抽取 JS 测 `dlDefaultConfig→dlBuildFiles`（含自定义 fan/改字段名），
+server.ps1 在临时副本上实测 GET/POST、写入备份、跳过 `dl_actions.c`。**本轮未烧板/未做真实浏览器 UI 点测**。
 
 ### 5.4 没接的硬件不初始化：`BOARD_HAS_*` 逐项开关 + 自动探测
 

@@ -9,6 +9,7 @@
 
 #include "CompetitionConfig.h"
 #include "json_util.h"
+#include "uplink_custom.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -138,14 +139,69 @@ uint16_t CloudPayload_BuildState(const char *id, unsigned value,
   * 返 回 值：见头文件
   */
 bool CloudPayload_ParseDownlink(const char *json, char *led, char *com0,
+                                 char *motor, uint16_t cap)
+{
+    return Json_ParseDownlink(json, led, com0, motor, cap);
+}
+
+/* ==================== 模式 2：配置生成器生成的自定义上行 ==================== */
+#elif CLOUD_PAYLOAD_MODE == 2
+
+uint16_t CloudPayload_BuildUplink(const char *const *items, uint8_t n,
+                                  char *buf, uint16_t cap)
+{
+    return UplinkCustom_Build(items, n, buf, cap);
+}
+
+/* 状态回传仍沿用官方属性数组，避免影响网页状态显示 */
+uint16_t CloudPayload_BuildState(const char *id, unsigned value,
+                                 char *buf, uint16_t cap)
+{
+    int k;
+
+    if ((id == NULL) || (buf == NULL) || (cap == 0U))
+    {
+        return 0U;
+    }
+    k = snprintf(buf, (size_t)cap, "[{\"id\":\"%s\",\"value\":\"%u\"}]", id, value);
+    if ((k <= 0) || ((uint16_t)k >= cap))
+    {
+        return 0U;
+    }
+    return (uint16_t)k;
+}
+
+bool CloudPayload_ParseDownlink(const char *json, char *led, char *com0,
                                 char *motor, uint16_t cap)
 {
     return Json_ParseDownlink(json, led, com0, motor, cap);
 }
 
 #else
-#error "CLOUD_PAYLOAD_MODE invalid (use 0=official array, 1=flat web)"
+#error "CLOUD_PAYLOAD_MODE invalid (use 0=official array, 1=flat web, 2=generated custom uplink)"
 #endif
+
+/**
+  * 函    数：解析自定义命令 {"cmd":"...","value":"...","target":"..."}
+  * 参    数：json 下行；out 输出 cmd/value/target
+  * 返 回 值：true = 合法命令
+  * 注    意：自定义命令是官方属性数组之外的新下行格式，与上云格式模式无关。
+  */
+bool CloudPayload_ParseCommand(const char *json, json_cmd_t *out)
+{
+    return Json_ParseCommand(json, out);
+}
+
+/**
+  * 函    数：组自定义命令（网关转发给节点时用）
+  * 参    数：cmd/value/target；buf/cap 输出
+  * 返 回 值：写入长度；0 = 失败
+  */
+uint16_t CloudPayload_BuildCommand(const char *cmd, const char *value,
+                                   const char *target, char *buf, uint16_t cap)
+{
+    return Json_BuildCommand(cmd, value, target, buf, cap);
+}
 
 /**
   * 函    数：当前 payload 模式短名（调试用）
@@ -158,6 +214,8 @@ const char *CloudPayload_ModeName(void)
     return "official-array";
 #elif CLOUD_PAYLOAD_MODE == 1
     return "flat-web";
+#elif CLOUD_PAYLOAD_MODE == 2
+    return "custom-uplink";
 #else
     return "unknown";
 #endif

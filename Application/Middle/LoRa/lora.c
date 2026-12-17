@@ -434,8 +434,18 @@ static void lora_rx_finish(void)
             {
                 s_lora.drop_cnt++;
 #if LORA_LOG_EN
-                Uart_Printf(UART_Debug, "[LORA] rx not json, drop %u\r\n",
-                            (unsigned)s_lora.drop_cnt);
+                {
+                    uint16_t tail = (len > (uint16_t)LORA_LOG_HEX_MAX)
+                                    ? (uint16_t)LORA_LOG_HEX_MAX : len;
+
+                    Uart_Printf(UART_Debug, "[LORA] rx not json, drop %u len=%u\r\n",
+                                (unsigned)s_lora.drop_cnt, (unsigned)len);
+                    lora_log_hex("rx_bad_h", (const uint8_t *)s_lora.rx, tail);
+                    if (len > tail)
+                    {
+                        lora_log_hex("rx_bad_t", (const uint8_t *)&s_lora.rx[len - tail], tail);
+                    }
+                }
 #endif
             }
             return;

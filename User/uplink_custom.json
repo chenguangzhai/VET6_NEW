@@ -1,0 +1,48 @@
+{
+  "enabled": 1,
+  "format": "array",
+  "deviceId": "1",
+  "missingDefault": "--",
+  "fields": [
+    {
+      "enabled": 1,
+      "source": "Temp",
+      "out": "Temp",
+      "type": "string",
+      "default": "",
+      "node": "n1"
+    },
+    {
+      "enabled": 1,
+      "source": "Hum",
+      "out": "Hum",
+      "type": "string",
+      "default": "",
+      "node": "n1"
+    },
+    {
+      "enabled": 1,
+      "source": "ILL",
+      "out": "ILL",
+      "type": "string",
+      "default": "",
+      "node": "n1"
+    },
+    {
+      "enabled": 1,
+      "source": "SMOKE",
+      "out": "SMOKE",
+      "type": "string",
+      "default": "",
+      "node": "n1"
+    },
+    {
+      "enabled": 1,
+      "source": "motor",
+      "out": "motor",
+      "type": "string",
+      "default": "",
+      "node": "n2"
+    }
+  ]
+}
