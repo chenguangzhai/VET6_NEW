@@ -1,0 +1,1200 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VET6 配置生成器 · CompetitionConfig.h</title>
+<style>
+  :root{
+    --bg:#eef2f9; --card:#ffffff; --line:#dde3ee; --text:#1c2330; --muted:#6b7588;
+    --accent:#2f6fed; --accent-2:#eaf1ff; --ok:#177245; --ok-bg:#e8f6ee;
+    --warn:#8a5a00; --warn-bg:#fff6e0; --err:#b42318; --err-bg:#fdecea;
+    --mono:"Cascadia Mono","Consolas","Courier New",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font:14px/1.6 "Microsoft YaHei","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
+  code{font-family:var(--mono);font-size:12.5px}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 18px}
+  header.top{background:linear-gradient(120deg,#1f4fd8,#3f7bff);color:#fff;padding:26px 0 22px}
+  header.top h1{margin:0;font-size:24px;letter-spacing:.5px}
+  header.top h1 small{font:14px var(--mono);opacity:.8;margin-left:10px;font-weight:400}
+  header.top p{margin:8px 0 0;opacity:.92;font-size:13.5px}
+  main{padding-bottom:70px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:14px 0;box-shadow:0 1px 2px rgba(20,30,60,.04)}
+  .toolbar{position:sticky;top:0;z-index:20;margin-top:16px;box-shadow:0 4px 16px rgba(20,30,60,.08)}
+  .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0}
+  .filebtn{display:inline-block;cursor:pointer;background:var(--accent);color:#fff;border-radius:8px;padding:7px 14px;font-weight:600;user-select:none}
+  .filebtn:hover{filter:brightness(1.06)}
+  .filebtn input{display:none}
+  button{font:inherit;cursor:pointer}
+  button.ghost{background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;color:var(--text)}
+  button.ghost:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 22px;font-size:15px;font-weight:700}
+  button.primary:disabled{background:#a9b6cf;cursor:not-allowed}
+  .toolbar .primary{padding:7px 16px;font-size:14px}
+  .muted{color:var(--muted);font-size:13px}
+  .grow{flex:1;min-width:260px}
+  .inp{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font:inherit;color:var(--text);background:#fff;width:100%}
+  .inp:focus{outline:2px solid rgba(47,111,237,.25);border-color:var(--accent)}
+  .inp.num{font-family:var(--mono);font-size:13px}
+  .sec h2{margin:0;font-size:16.5px}
+  .secHead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .sec .desc{margin:4px 0 12px;color:var(--muted);font-size:13px}
+  .fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px 24px}
+  .field{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .flabel{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .flabel label{font-weight:600}
+  .flabel code{color:var(--muted)}
+  .help{color:var(--muted);font-size:12.5px;line-height:1.5}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;width:fit-content;max-width:100%}
+  .seg button{border:0;background:#fff;padding:5px 11px;font-size:13px;color:#3a4356;border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .seg button.on{background:var(--accent);color:#fff;font-weight:600}
+  .roleGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+  .roleCard{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:#fff}
+  .roleCard:hover{border-color:var(--accent)}
+  .roleCard.on{border-color:var(--accent);background:var(--accent-2);box-shadow:0 0 0 1px var(--accent) inset}
+  .roleCard .rcTitle{font-weight:700;font-size:14px}
+  .roleCard .rcDesc{font-size:12px;color:var(--muted);font-family:var(--mono)}
+  .roleCard.on .rcDesc{color:#2a4f9e}
+  #msgs .msg{border-radius:8px;padding:8px 12px;margin:6px 0;font-size:13px}
+  .msg.error{background:var(--err-bg);color:var(--err);border:1px solid #f3b9b3}
+  .msg.warn{background:var(--warn-bg);color:var(--warn);border:1px solid #f0d489}
+  .msg.ok{background:var(--ok-bg);color:var(--ok);border:1px solid #b3dfc4}
+  table.diff{width:100%;border-collapse:collapse;font-size:13px}
+  table.diff th,table.diff td{text-align:left;padding:5px 8px;border-bottom:1px solid #eef1f6;vertical-align:top}
+  table.diff th{color:var(--muted);font-weight:600;font-size:12px}
+  table.diff td.k{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+  .old{color:#9b2c2c;font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  .new{color:#0a6b3d;font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  .actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px}
+  .pill{display:inline-block;background:var(--accent-2);color:#2a4f9e;border-radius:20px;padding:1px 10px;font-size:12px}
+  footer{color:var(--muted);font-size:12.5px;text-align:center;padding:8px 0 30px}
+  details.legend{margin-top:8px;font-size:12.5px;color:var(--muted)}
+  details.legend summary{cursor:pointer}
+  kbd{font-family:var(--mono);background:#eef1f6;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  @media(max-width:640px){ .fields{grid-template-columns:1fr} .wrap{padding:0 12px} }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <h1>VET6 配置生成器 <small>User/CompetitionConfig.h + Config/board_config.h</small></h1>
+    <p id="intro">① 双击 <code>打开配置网页.bat</code>（或点「📂 打开 比赛工程 文件夹」选 <code>比赛工程</code>）→ ② 改表单 → ③ 点「💾 保存到 CompetitionConfig.h」直接写回两份头文件（自动备份 + 回读校验）。
+       本地小服务模式自动定位 <code>../../User</code> 与 <code>../../Config</code>，不用选文件夹。</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="card toolbar">
+    <div class="row">
+      <button type="button" id="btnOpenDir" class="filebtn">📂 打开 比赛工程 文件夹（读 + 写）</button>
+      <button type="button" id="btnSave" class="primary" disabled>💾 保存到 CompetitionConfig.h</button>
+      <span id="saveHint" class="muted"></span>
+      <button type="button" id="btnReset" class="ghost">表单恢复默认值</button>
+      <label class="muted" style="margin-left:auto"><input type="checkbox" id="showPwd"> 显示口令/密码</label>
+    </div>
+    <div class="row" style="margin-top:2px">
+      <span id="dirStatus" class="muted">未连接 —— 点左边选 <code>比赛工程</code> 文件夹（含 User\ 和 Config\；授权一次，之后“保存”直接写头文件）</span>
+    </div>
+    <div id="saveResult"></div>
+    <div class="row">
+      <label class="filebtn ghost" style="background:#fff;color:var(--text);border:1px solid var(--line);font-weight:400;padding:4px 10px;font-size:13px">读取头文件（只读，备用）<input type="file" id="fileInput" accept=".h,.txt" multiple></label>
+      <span id="fileStatus" class="muted">还没读过 —— 可一次选 2 个文件：CompetitionConfig.h + board_config.h（只读取值；不打开文件夹时表单显示内置默认值）。</span>
+    </div>
+    <div class="row">
+      <label for="projPath" class="muted" style="min-width:60px">工程路径（仅备用 bat 流程用）</label>
+      <input id="projPath" class="inp grow" spellcheck="false" autocomplete="off">
+      <span class="muted">→ <code id="targetPath">…\User\CompetitionConfig.h</code> + <code>…\Config\board_config.h</code></span>
+    </div>
+    <details class="legend">
+      <summary>使用步骤 / 注意（点开）</summary>
+      <ol style="margin:6px 0 0;padding-left:20px">
+        <li><b>正常用法</b>：双击 <code>打开配置网页.bat</code> → 黑窗口（本地小服务）+ 浏览器自动打开 → 页面自动读入
+          <code>User\CompetitionConfig.h</code> 与 <code>Config\board_config.h</code>（共 50 个宏）。不用选文件夹、不用授权。</li>
+        <li>在下面按需改（角色三选一；标了“没接”的板载外设不会初始化/不跑 Task；十一节是 5 个串口波特率）。页面实时校验 + 「将修改的宏」diff。</li>
+        <li>点<b>顶部</b> <b>「💾 保存到 CompetitionConfig.h」</b> → 两个文件各自备份 <code>.bak-时间戳</code> → 只改 <code>#define</code> 的值 → 回读 50 项校验 → 失败自动还原。</li>
+        <li>回 Keil <b>Rebuild</b>（改过角色/链路/板载外设/波特率宏的要重新烧录）。Keil 里开着这些文件的话请让它<b>重新载入</b>。</li>
+      </ol>
+      <p><b>备用 1（file:// 直接开 index.html）</b>：点「📂 打开 比赛工程 文件夹（读 + 写）」→ 选 <code>比赛工程</code> 根文件夹 → 允许。
+        页面会从该文件夹下取 <code>User\CompetitionConfig.h</code> 和 <code>Config\board_config.h</code>；句柄记在 IndexedDB，过期点一次按钮允许即可。</p>
+      <p><b>备用 2</b>：不想给文件夹授权时，可用「读取头文件（只读，可多选两个文件）」+ 底部「生成 apply_config.bat（备用下载）」。
+        但下载的 bat 会被 Windows 标“来自 Internet / 受限站点”而拦截——右键 → 属性 → 勾「解除锁定」（或 <code>Unblock-File</code>）后才能运行。</p>
+      <p><b>本地服务模式</b>：服务只监听 127.0.0.1 的随机空闲端口，按脚本位置相对定位 <code>../../User</code> 与 <code>../../Config</code>；<b>黑窗口不要关</b>（关了服务就停）。</p>
+    </details>
+  </section>
+
+  <div id="form"></div>
+
+  <section class="card" id="summaryCard">
+    <div class="secHead"><h2>将写入的内容</h2><span class="pill" id="diffCount">—</span></div>
+    <div id="msgs"></div>
+    <div id="diffWrap"></div>
+    <div class="actions">
+      <span class="muted">备用流程：</span>
+      <button type="button" id="btnGen" class="ghost">⬇ 生成 apply_config.bat（备用下载）</button>
+      <span id="genHint" class="muted"></span>
+    </div>
+    <div id="genResult"></div>
+  </section>
+
+  <footer>VET6 配置生成器 · 纯前端单文件 · 改的是 <code>User/CompetitionConfig.h</code> 的 <code>#define</code> 值（其它行原样保留）· 用法见同目录 <code>使用说明.md</code></footer>
+</main>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * 1. 配置 schema —— 与 User/CompetitionConfig.h 一一对应（共 45 个宏）
+ *    kind: role | bool | enum | int | hex | str
+ * ===================================================================== */
+const DEFAULT_PROJ = 'D:\\All_projects\\Get_ready\\比赛工程';
+
+const SCHEMA = [
+  {
+    id: 'role', title: '一、固件角色', desc: '三选一，恰好一个为 1。节点与网关要配套（NODE1 采集 / NODE2 电机 / GATEWAY 网关）。',
+    fields: [
+      { kind: 'role', options: [
+        { key: 'APP_ROLE_NODE1',  label: 'NODE1 采集节点', desc: '温湿度 / 光照 / 烟雾 → LoRa 上报', default: 0 },
+        { key: 'APP_ROLE_NODE2',  label: 'NODE2 电机节点', desc: 'LoRa 收命令 → RS485 步进电机',   default: 0 },
+        { key: 'APP_ROLE_GATEWAY', label: 'GATEWAY 网关',  desc: 'LoRa 汇聚 → 4G/WiFi 上云 + 下行转发', default: 1 },
+      ] },
+    ],
+  },
+  {
+    id: 'cloud', title: '二、上云链路 / 调试模式', desc: '改完要重编烧录。三条上云链路（4G / WiFi / NB 备用）共用同一份 payload / broker / topic；优先级 WiFi > NB > 4G。',
+    fields: [
+      { key: 'CLOUD_VIA_WIFI', kind: 'bool', label: '网关上云链路', default: 0,
+        trueLabel: 'WiFi ESP-12F（USART2）', falseLabel: '4G EC600M（UART4；LINK_USE_NB=1 时为 NB）',
+        help: '1 = WiFi 上云（最高优先级）；0 = 4G EC600M，但若下面 LINK_USE_NB=1 则改走 NB-IoT（备用云出口）。' },
+      { key: 'CLOUD_PAYLOAD_MODE', kind: 'enum', label: '上云 payload 格式', default: 0,
+        options: [ { v: 0, label: '0 = 官方属性数组（默认，正赛）' }, { v: 1, label: '1 = 旧网页扁平格式（Tools/Web）' } ],
+        help: '0: [{"id":"Temp","value":"25.2"},...]；1: {"device_id":1,"temp":25.2,...}。改协议见 cloud_payload.c。' },
+      { key: 'WIFI_AT_PASSTHROUGH', kind: 'bool', label: 'WiFi AT 透传调试（仅调试）', default: 0,
+        trueLabel: '1 = 透传调试（跳过业务）', falseLabel: '0 = 正常上云',
+        help: '1 = USART1↔USART2 逐字节透传（官方实验 7-1 口径），跳过 CLI/Role/MQTT 业务。正常比赛必须 0。' },
+    ],
+  },
+  {
+    id: 'board', title: '三、板载外设有无（本节点实际焊/接的）', desc: '0 = 本节点没接 → main 不初始化、不跑它的 Task；1 = 有（VET6 比赛板默认全 1）。能自动探测的（W25Q16/RTC/RC522/4G）即使开着也会在初始化失败时自动跳过。',
+    fields: [
+      { key: 'BOARD_HAS_FLASH', kind: 'bool', label: 'W25Q16（PB12~PB15）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '=1 读 JEDEC（FFFFFF=没接，打印 not found）；=0 完全不碰。' },
+      { key: 'BOARD_HAS_RTC', kind: 'bool', label: 'RX8010SJ + I2C2（PB10/PB11）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: 'I2C2 上只有 RTC，I2C2 初始化/扫描跟着这个开关走；=1 读失败打印 not found。' },
+      { key: 'BOARD_HAS_LCD', kind: 'bool', label: 'ILI9341 LCD', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关（写屏无回读）。' },
+      { key: 'BOARD_HAS_TOUCH', kind: 'bool', label: '电阻触摸', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关。' },
+      { key: 'BOARD_HAS_CAN', kind: 'bool', label: 'CAN1（PD0/PD1）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关（控制器在 MCU 内）。' },
+      { key: 'BOARD_HAS_BUZZER', kind: 'bool', label: '蜂鸣器（PC9）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '只能靠开关。' },
+      { key: 'BOARD_HAS_RC522', kind: 'bool', label: 'RC522（PE2~PE6）', default: 1, trueLabel: '有', falseLabel: '没接（跳过）', help: '=1 且 RC522_Init() 读版本返回 0 → 自动不跑 RC522_Task；=0 连 init 都不调。' },
+    ],
+  },
+  {
+    id: 'slot', title: '四、无线槽位选择（三组二选一）', desc: 'USART3: LoRa / ZigBee；USART2: WiFi / 蓝牙；UART4: 4G / NB。改完必须重编烧录；节点与网关的链路要一致。',
+    fields: [
+      { key: 'LINK_USE_ZIGBEE', kind: 'bool', label: 'USART3 链路', default: 0,
+        trueLabel: '1 = ZigBee E18', falseLabel: '0 = LoRa 255MESH',
+        help: '0 = LoRa（255MESH 模块），1 = ZigBee（E18 模块）。节点与网关必须同一个值。' },
+      { key: 'LINK_USE_BLE', kind: 'bool', label: 'USART2 给蓝牙（PB0=1）——主从备用演示', default: 0,
+        trueLabel: '1 = 蓝牙主从演示（不跑业务）', falseLabel: '0 = 不用蓝牙（USART2 按上云链路）',
+        help: '1 = 官方实验8-2等价的蓝牙主从备用演示：GATEWAY角色=主机，NODE1/NODE2=从机；KEY1/KEY2 发 +LED1 ON/OFF。开启后不跑 LoRa/云业务，且 CLOUD_VIA_WIFI 必须为 0（否则编译 #error）。只能 1主1从。' },
+      { key: 'LINK_USE_NB', kind: 'bool', label: 'UART4 给 NB-IoT（PB2=1）——备用云出口', default: 0,
+        trueLabel: '1 = NB-IoT BC260Y（上云备用）', falseLabel: '0 = 4G EC600M',
+        help: 'NB 与 4G 共用 UART4，二选一。LINK_USE_NB=1 且 CLOUD_VIA_WIFI=0 时，网关自动上云改走 NB（同一 payload/topic）；若 CLOUD_VIA_WIFI=1 同时开则仍 WiFi 优先。需 NB SIM 卡，驱动待实物验证。' },
+    ],
+  },
+  {
+    id: 'cell', title: '五、4G / MQTT 平台参数（CELL_MQTT_*）', desc: '平台/赛场给的 broker、账号、Topic。4G 与 WiFi 共用这一组；NB 那组默认已对齐这里，平台换了要一起改。',
+    fields: [
+      { key: 'CELL_MQTT_HOST', kind: 'str', label: 'MQTT 服务器 / IP', default: '113.249.110.7', help: '4G(SIM) 能到的 broker 地址。' },
+      { key: 'CELL_MQTT_PORT', kind: 'str', label: 'MQTT 端口（字符串）', default: '1883', check: 'portstr', help: '1~65535 的字符串，如 "1883"。' },
+      { key: 'CELL_MQTT_CLIENT_ID', kind: 'str', label: 'ClientID / 设备名', default: 'S&ZNWLSXYJPT01&152&12' },
+      { key: 'CELL_MQTT_USER', kind: 'str', label: 'MQTT 用户名', default: 'admin' },
+      { key: 'CELL_MQTT_PASS', kind: 'str', label: 'MQTT 密码', default: 'admin123', password: true },
+      { key: 'CELL_MQTT_PUB_TOPIC', kind: 'str', label: '上行属性 Topic', default: '/152/ZNWLSXYJPT01/property/post' },
+      { key: 'CELL_MQTT_SUB_TOPIC', kind: 'str', label: '下行命令 Topic', default: '/152/ZNWLSXYJPT01/function/get' },
+    ],
+  },
+  {
+    id: 'lora', title: '六、LoRa 网络参数', desc: '节点与网关必须一致；烧录后用串口 lora info 核对。注意：当前固件是 255MESH 的 ATWR/ATCI 驱动。',
+    fields: [
+      { key: 'LORA_NETWORK_ID', kind: 'hex', label: '网络 ID（24 位）', default: 0x000000, min: 0, max: 0xFFFFFF, width: 6, suffix: 'UL', help: '默认 0x000000UL（官方字节）。' },
+    ],
+  },
+  {
+    id: 'wifi', title: '七、WiFi（ESP-12F，USART2，STA）', desc: 'CLOUD_VIA_WIFI=1 时连这里的 AP，TCP 目标是 ESP12_TCP_SERVER_IP:PORT（一般就是上面的 MQTT broker）。',
+    fields: [
+      { key: 'ESP12_STA_SSID', kind: 'str', label: '热点 SSID', default: 'your-ssid', help: '报名现场实际热点名（仓库里保持占位符）。' },
+      { key: 'ESP12_STA_PWD', kind: 'str', label: '热点密码', default: 'your-password', password: true, help: '真实密码不要提交到 GitHub。' },
+      { key: 'ESP12_TCP_SERVER_IP', kind: 'str', label: 'TCP 服务器 IP', default: '113.249.110.7' },
+      { key: 'ESP12_TCP_SERVER_PORT', kind: 'int', label: 'TCP 服务器端口', default: 1883, min: 1, max: 65535, suffix: 'U' },
+    ],
+  },
+  {
+    id: 'zigbee', title: '八、ZigBee（E18，USART3）', desc: '仅 LINK_USE_ZIGBEE=1 时用到；节点与网关 PANID 要一致。',
+    fields: [
+      { key: 'ZIGBEE_DEF_DEVTYPE', kind: 'enum', label: '设备类型', default: 0, suffix: 'U',
+        options: [ { v: 0, label: '0 = 协调器' }, { v: 1, label: '1 = 路由器' }, { v: 2, label: '2 = 终端' }, { v: 3, label: '3 = 休眠终端' } ],
+        help: '网关 0（协调器），节点 1/2。' },
+      { key: 'ZIGBEE_DEF_PANID', kind: 'hex', label: '默认 PANID', default: 0x1A2B, min: 0, max: 0xFFFF, width: 4, suffix: '', help: '16 位十六进制，如 0x1A2B。' },
+    ],
+  },
+  {
+    id: 'nb', title: '九、NB-IoT（BC260Y，UART4，备用云出口）', desc: 'LINK_USE_NB=1 且 CLOUD_VIA_WIFI=0 时，网关自动上云走 NB。默认已对齐 4G 的官方平台参数；平台换了要一起改。',
+    fields: [
+      { key: 'NB_APN', kind: 'str', label: 'APN', default: 'CMNET', help: '移动 CMNET / 联通 UNINET / 电信 CTNET。' },
+      { key: 'NB_MQTT_HOST', kind: 'str', label: 'MQTT 服务器', default: '113.249.110.7' },
+      { key: 'NB_MQTT_PORT', kind: 'str', label: 'MQTT 端口（字符串）', default: '1883', check: 'portstr' },
+      { key: 'NB_MQTT_CLIENT_ID', kind: 'str', label: 'ClientID', default: 'S&ZNWLSXYJPT01&152&12' },
+      { key: 'NB_MQTT_USER', kind: 'str', label: '用户名', default: 'admin' },
+      { key: 'NB_MQTT_PASS', kind: 'str', label: '密码', default: 'admin123', password: true },
+      { key: 'NB_MQTT_PUB_TOPIC', kind: 'str', label: '上行 Topic', default: '/152/ZNWLSXYJPT01/property/post' },
+      { key: 'NB_MQTT_SUB_TOPIC', kind: 'str', label: '下行 Topic', default: '/152/ZNWLSXYJPT01/function/get' },
+    ],
+  },
+  {
+    id: 'misc', title: '十、业务周期 / RS485 从站地址', desc: '单位毫秒 / Modbus 从站地址。',
+    fields: [
+      { key: 'ROLE_NODE_REPORT_MS', kind: 'int', label: 'NODE1 上报周期', default: 5000, min: 100, max: 3600000, suffix: 'U', help: '官方默认 5000ms。' },
+      { key: 'ROLE_MOTOR_REPORT_MS', kind: 'int', label: 'NODE2 兜底上报周期', default: 5000, min: 100, max: 3600000, suffix: 'U', help: '状态变化还会立即报。' },
+      { key: 'ROLE_GATEWAY_PUB_MS', kind: 'int', label: '网关兜底发布周期', default: 5000, min: 100, max: 3600000, suffix: 'U', help: '收到节点数据且云就绪会立即发。' },
+      { key: 'SENSOR_ADDR_AIR', kind: 'hex', label: '温湿度从站地址', default: 0x01, min: 1, max: 247, width: 2, suffix: 'U', help: 'Modbus 1~247，默认 0x01。' },
+      { key: 'RELAY_ADDR', kind: 'hex', label: '继电器从站地址', default: 0x01, min: 1, max: 247, width: 2, suffix: 'U', help: 'Modbus 1~247，默认 0x01。' },
+      { key: 'SENSOR_POLL_MS', kind: 'int', label: '温湿度轮询周期', default: 1000, min: 100, max: 3600000, suffix: 'U', help: '官方默认 1000ms。' },
+      { key: 'RELAY_POLL_MS', kind: 'int', label: '继电器轮询周期', default: 1000, min: 100, max: 3600000, suffix: 'U', help: '官方默认 1000ms。' },
+    ],
+  },
+  {
+    id: 'baud', title: '十一、串口波特率（Config/board_config.h）', desc: '各串口通信速率。改错对端就收不到：E22 LoRa 默认 9600、ESP-12F WiFi 115200、RS485 模块 9600、4G/NB 与调试口 115200。改完要重新烧录；改了 BOARD_UART_DEBUG_BAUD 后串口助手也要跟着改（否则看不到日志）。',
+    fields: [
+      { key: 'BOARD_UART_DEBUG_BAUD', kind: 'int', label: '调试 / CLI（USART1）', default: 115200, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: '调试口 USART1 PA9/PA10（串口助手）。改错就看不到 log/CLI。' },
+      { key: 'BOARD_UART_4G_BAUD', kind: 'int', label: '4G / NB（UART4）', default: 115200, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'UART4 PC10/PC11：EC600M 4G / BC260Y NB，默认 115200。' },
+      { key: 'BOARD_UART_RS485_BAUD', kind: 'int', label: 'RS485（UART5）', default: 9600, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'UART5 PC12/PD2：温湿度 / 继电器 / 步进电机 / Modbus，默认 9600。' },
+      { key: 'BOARD_UART_LORA_BAUD', kind: 'int', label: 'LoRa / ZigBee（USART3）', default: 9600, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'USART3 PD8/PD9：LoRa（现用 E22-400T22D，默认 9600）/ ZigBee E18。' },
+      { key: 'BOARD_UART_WIFI_BAUD', kind: 'int', label: 'WiFi / BLE（USART2）', default: 115200, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'USART2 PA2/PA3：ESP-12F WiFi / RC6621A 蓝牙，默认 115200。' },
+    ],
+  },
+];
+
+/* 展平所有字段（role 展开为 3 个 0/1 宏） */
+function flattenFields() {
+  const out = [];
+  for (const sec of SCHEMA) {
+    for (const f of sec.fields) {
+      if (f.kind === 'role') {
+        for (const o of f.options) {
+          out.push({ key: o.key, kind: 'bool', label: o.label, default: o.default, isRole: true, file: 'user' });
+        }
+      } else {
+        out.push(Object.assign({ file: 'user' }, f));
+      }
+    }
+  }
+  return out;
+}
+const FIELDS = flattenFields();
+const FIELD_BY_KEY = {};
+for (const f of FIELDS) FIELD_BY_KEY[f.key] = f;
+
+/* =====================================================================
+ * 2. 纯逻辑：默认值 / 字面量格式化 / 解析头文件 / 校验 / 生成 bat+PS
+ * ===================================================================== */
+function defaultValues() {
+  const v = {};
+  for (const f of FIELDS) v[f.key] = f.default;
+  return v;
+}
+
+/* 把表单里的“类型化值”格式化成写进 #define 的字面量 */
+function fmtField(f, v) {
+  if (f.kind === 'str') return '"' + v + '"';
+  if (f.kind === 'hex') {
+    let h = Number(v).toString(16).toUpperCase();
+    while (h.length < (f.width || 2)) h = '0' + h;
+    return '0x' + h + (f.suffix || '');
+  }
+  if (f.kind === 'int' || f.kind === 'enum') return String(v) + (f.suffix || '');
+  return String(v); /* bool / role */
+}
+
+/* 解析 CompetitionConfig.h：返回 { values: {KEY: 类型化值}, unknown: [未纳入页面的宏] } */
+function parseHeader(text) {
+  const raw = {};
+  const re = /^\s*#define\s+([A-Za-z_][A-Za-z0-9_]*)\s+("(?:[^"\\]|\\.)*"|[^\s/]+)/;
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = re.exec(line);
+    if (!m) continue;
+    raw[m[1]] = m[2];
+  }
+  const values = {};
+  const unknown = [];
+  for (const k of Object.keys(raw)) {
+    const f = FIELD_BY_KEY[k];
+    if (!f) { unknown.push(k); continue; }
+    const tok = raw[k];
+    if (f.kind === 'str') {
+      if (tok[0] !== '"') continue;
+      values[k] = tok.slice(1, -1);
+    } else {
+      if (tok[0] === '"') continue;
+      const n = /^0x/i.test(tok) ? parseInt(tok, 16) : parseInt(tok, 10);
+      if (!Number.isNaN(n)) values[k] = n;
+    }
+  }
+  return { values, unknown };
+}
+
+/* 某个头文件文本 → 按 values 只替换属于该文件(file: 'user'|'board')的 #define 值
+   （保留其它字节/换行/注释/对齐）。返回 { text, changed:[{key,old,now}], missing:[key] } */
+function applyToHeaderText(text, values, file) {
+  const lines = String(text).split('\n');
+  const rx = /^([ \t]*#define[ \t]+)([A-Za-z_][A-Za-z0-9_]*)([ \t]+)("(?:[^"\\]|\\.)*"|[^\s/]+)(.*)$/;
+  const changed = [];
+  const seen = {};
+  for (let i = 0; i < lines.length; i++) {
+    /* JS 的 . 不匹配 \r：CRLF 文件先把行尾 \r 摘掉，处理完再拼回去（保留原换行风格） */
+    let line = lines[i];
+    let cr = '';
+    if (line.endsWith('\r')) { cr = '\r'; line = line.slice(0, -1); }
+    const m = rx.exec(line);
+    if (!m) continue;
+    const key = m[2];
+    const fld = FIELD_BY_KEY[key];
+    if (!fld) continue;
+    if (file && fld.file !== file) continue;
+    seen[key] = true;
+    const nv = fmtField(FIELD_BY_KEY[key], values[key]);
+    if (m[4] !== nv) {
+      lines[i] = m[1] + key + m[3] + nv + m[5] + cr;
+      changed.push({ key: key, old: m[4], now: nv });
+    }
+  }
+  const scope = file ? FIELDS.filter(f => f.file === file) : FIELDS;
+  const missing = scope.filter(f => !seen[f.key]).map(f => f.key);
+  return { text: lines.join('\n'), changed: changed, missing: missing };
+}
+
+/* yyyyMMdd-HHmmss（本地时间），和 PS 脚本/备份文件名一致 */
+function fmtStamp(d) {
+  const p = n => String(n).padStart(2, '0');
+  return String(d.getFullYear()) + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+}
+
+function isPlaceholder(s) {
+  return /your[-/]|example\.com|^TODO|xxx/i.test(String(s));
+}
+
+/* 返回 { errors: [...], warnings: [...] } */
+function validateState(v) {
+  const errors = [];
+  const warnings = [];
+  const roleSum = (v.APP_ROLE_NODE1 ? 1 : 0) + (v.APP_ROLE_NODE2 ? 1 : 0) + (v.APP_ROLE_GATEWAY ? 1 : 0);
+  if (roleSum !== 1) {
+    errors.push('角色：APP_ROLE_NODE1 / APP_ROLE_NODE2 / APP_ROLE_GATEWAY 必须恰好一个为 1。');
+  }
+  if (v.LINK_USE_BLE === 1 && v.CLOUD_VIA_WIFI === 1) {
+    errors.push('冲突：LINK_USE_BLE=1 与 CLOUD_VIA_WIFI=1 不能同时开（蓝牙与 WiFi 共用 USART2，编译会 #error）。');
+  }
+  if (v.WIFI_AT_PASSTHROUGH === 1) {
+    warnings.push('WIFI_AT_PASSTHROUGH=1 是串口 AT 透传调试模式（跳过 CLI/Role/MQTT 业务），正常上云必须为 0。');
+  }
+  if (v.LINK_USE_NB === 1) {
+    if (v.CLOUD_VIA_WIFI === 1) {
+      warnings.push('LINK_USE_NB=1 但 CLOUD_VIA_WIFI=1：两者同时开时 WiFi 上云优先，NB 不参与自动上云。要 NB 上云请把 CLOUD_VIA_WIFI 设为 0。');
+    } else {
+      warnings.push('LINK_USE_NB=1 且 CLOUD_VIA_WIFI=0：网关上云走 NB-IoT（备用）。驱动仍有“待实物核对”的 AT 命令，需 NB SIM 卡并先上板验证。');
+    }
+  }
+  if (v.LINK_USE_BLE === 1) {
+    warnings.push('LINK_USE_BLE=1：跑蓝牙主从备用演示（GATEWAY=主机；NODE1/NODE2=从机；KEY1/KEY2 发 +LED1 ON/OFF）；LoRa/Modbus/云平台业务都不启动，只 1主1从。');
+  }
+
+  const placeholders = [];
+  for (const f of FIELDS) {
+    const val = v[f.key];
+    if (f.kind === 'str') {
+      if (typeof val !== 'string') { errors.push(f.key + '：字符串无效。'); continue; }
+      if (/["\\\r\n]/.test(val)) errors.push(f.key + '：不能包含双引号、反斜杠或换行（会破坏 C 字符串）。');
+      if (val.length === 0) warnings.push(f.key + ' 是空字符串。');
+      if (f.check === 'portstr' && !(/^\d+$/.test(val) && +val >= 1 && +val <= 65535)) {
+        errors.push(f.key + '：必须是 1~65535 的数字字符串（如 "1883"）。');
+      }
+      if (isPlaceholder(val)) placeholders.push(f.key);
+    } else if (f.kind === 'int' || f.kind === 'hex' || f.kind === 'enum') {
+      if (typeof val !== 'number' || !Number.isFinite(val)) { errors.push(f.key + '：不是有效数字。'); continue; }
+      if (!Number.isInteger(val)) errors.push(f.key + '：必须是整数。');
+      if (f.min !== undefined && val < f.min) errors.push(f.key + '：不能小于 ' + f.min + '。');
+      if (f.max !== undefined && val > f.max) errors.push(f.key + '：不能大于 ' + f.max + '。');
+    } else if (f.kind === 'bool') {
+      if (val !== 0 && val !== 1) errors.push(f.key + '：只能是 0 或 1。');
+    }
+  }
+  if (placeholders.length) {
+    warnings.push('这些还是占位符，记得按现场改：' + placeholders.join('、'));
+  }
+  if (v.CLOUD_VIA_WIFI === 1) {
+    if (isPlaceholder(v.ESP12_STA_SSID) || isPlaceholder(v.ESP12_STA_PWD)) {
+      warnings.push('CLOUD_VIA_WIFI=1 但 ESP12_STA_SSID / ESP12_STA_PWD 还是占位符 —— 烧录前填真实热点。');
+    }
+    if (v.ESP12_TCP_SERVER_IP !== v.CELL_MQTT_HOST) {
+      warnings.push('ESP12_TCP_SERVER_IP 与 CELL_MQTT_HOST 不一致（WiFi 上云用前者，4G 用后者）——确认是否有意。');
+    }
+  }
+  if (v.WIFI_AT_PASSTHROUGH === 1 && v.CLOUD_VIA_WIFI === 1) {
+    warnings.push('WIFI_AT_PASSTHROUGH=1 时 CLOUD_VIA_WIFI 的设置不生效（透传模式跳过业务）。');
+  }
+  return { errors, warnings };
+}
+
+/* ---------- 生成 apply_config.bat 的 PowerShell 脚本（支持多文件 jobs） ---------- */
+function psQuote(s) { return String(s).replace(/'/g, "''"); }
+
+function buildPs(jobs) {
+  let head = '';
+  head += "$ErrorActionPreference = 'Stop'\n";
+  head += "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n";
+  head += "$jobs = @(\n";
+  for (const job of jobs) {
+    head += "    @{ path = '" + psQuote(job.path) + "'; vals = @{\n";
+    for (const [k, v] of job.entries) head += "        '" + k + "' = '" + psQuote(v) + "'\n";
+    head += "    } }\n";
+  }
+  head += ")\n";
+  const body = String.raw`$enc = New-Object System.Text.UTF8Encoding($false)
+$lf = [string][char]10
+$grand = 0
+foreach ($job in $jobs) {
+    $path = [string]$job.path
+    $vals = $job.vals
+    if (-not (Test-Path -LiteralPath $path)) {
+        Write-Host ('[ERROR] 找不到头文件: ' + $path)
+        exit 2
+    }
+    $text = [System.IO.File]::ReadAllText($path, $enc)
+    $lines = $text -split $lf
+    $rx = New-Object System.Text.RegularExpressions.Regex('^([ \t]*#define[ \t]+)([A-Za-z_][A-Za-z0-9_]*)([ \t]+)("(?:[^"\\]|\\.)*"|[^\s/]+)(.*)$')
+    $changed = New-Object System.Collections.ArrayList
+    $seen = @{}
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        $m = $rx.Match($lines[$i])
+        if ($m.Success -and $vals.ContainsKey($m.Groups[2].Value)) {
+            $k = $m.Groups[2].Value
+            $old = $m.Groups[4].Value
+            $new = $vals[$k]
+            $seen[$k] = $true
+            if ($old -ne $new) {
+                $lines[$i] = $m.Groups[1].Value + $k + $m.Groups[3].Value + $new + $m.Groups[5].Value
+                [void]$changed.Add($k + ' : ' + $old + '  ->  ' + $new)
+            }
+        }
+    }
+    $missing = @()
+    foreach ($k in $vals.Keys) { if (-not $seen.ContainsKey($k)) { $missing += $k } }
+    if ($missing.Count -gt 0) {
+        Write-Host ('[ERROR] 头文件里找不到这些宏（页面与头文件版本不一致？）: ' + ($missing -join ', '))
+        exit 3
+    }
+    if ($changed.Count -eq 0) {
+        Write-Host ('没有需要修改的项: ' + $path)
+        continue
+    }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $bak = $path + '.bak-' + $stamp
+    Copy-Item -LiteralPath $path -Destination $bak -Force
+    try {
+        $out = ($lines -join $lf)
+        [System.IO.File]::WriteAllText($path, $out, $enc)
+        $verify = [System.IO.File]::ReadAllText($path, $enc)
+        $bad = @()
+        foreach ($k in $vals.Keys) {
+            $pat = '(?m)^[ \t]*#define[ \t]+' + [System.Text.RegularExpressions.Regex]::Escape($k) + '[ \t]+' + [System.Text.RegularExpressions.Regex]::Escape($vals[$k]) + '(?=[ \t\r]|$)'
+            if ($verify -notmatch $pat) { $bad += $k }
+        }
+        if ($bad.Count -gt 0) {
+            Copy-Item -LiteralPath $bak -Destination $path -Force
+            Write-Host ('[ERROR] 回读校验失败，已用备份还原: ' + ($bad -join ', '))
+            exit 4
+        }
+    } catch {
+        Copy-Item -LiteralPath $bak -Destination $path -Force
+        Write-Host ('[ERROR] 写入异常，已用备份还原: ' + $_.Exception.Message)
+        exit 5
+    }
+    Write-Host ''
+    Write-Host ('========== 写入完成: ' + $path + ' ==========')
+    Write-Host ('备份: ' + $bak)
+    Write-Host ('已修改 ' + $changed.Count + ' 项:')
+    foreach ($c in $changed) { Write-Host ('  ' + $c) }
+    Write-Host ('回读校验通过: ' + $vals.Count + ' 个宏值全部一致')
+    $grand = $grand + $changed.Count
+}
+Write-Host ''
+if ($grand -eq 0) { Write-Host '没有需要修改的项。'; exit 0 }
+Write-Host ('共写入 ' + $grand + ' 项。下一步: 回 Keil 重新 Rebuild。')
+exit 0
+`;
+  return head + body;
+}
+
+/* UTF-16LE (with BOM) → base64，给 PowerShell -File 用（BOM 让 5.1 正确识别中文） */
+function utf16leBase64(str) {
+  const buf = new Uint8Array(2 + str.length * 2);
+  buf[0] = 0xFF; buf[1] = 0xFE;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    buf[2 + 2 * i] = c & 0xFF;
+    buf[3 + 2 * i] = (c >> 8) & 0xFF;
+  }
+  let bin = '';
+  const CH = 0x2000;
+  for (let i = 0; i < buf.length; i += CH) {
+    bin += String.fromCharCode.apply(null, buf.subarray(i, Math.min(i + CH, buf.length)));
+  }
+  return btoa(bin);
+}
+
+/* 生成 apply_config.bat（内嵌 base64 的 PowerShell；base64 分多行 echo 写临时文件） */
+function buildBat(values, projPath) {
+  const root = String(projPath || '').replace(/[\\/]+$/, '');
+  const jobs = [
+    { path: root + '\\User\\CompetitionConfig.h', entries: FIELDS.filter(f => f.file === 'user').map(f => [f.key, fmtField(f, values[f.key])]) },
+    { path: root + '\\Config\\board_config.h', entries: FIELDS.filter(f => f.file === 'board').map(f => [f.key, fmtField(f, values[f.key])]) },
+  ];
+  const ps = buildPs(jobs);
+  const b64 = utf16leBase64(ps);
+  const chunks = b64.match(/.{1,76}/g) || [];
+  const bat = [];
+  bat.push('@echo off');
+  bat.push('setlocal');
+  bat.push('chcp 65001 >nul');
+  bat.push('title VET6 CompetitionConfig writer');
+  bat.push('set "B64=%TEMP%\\vet6_cfg_%RANDOM%%RANDOM%.b64"');
+  bat.push('set "PS1=%TEMP%\\vet6_cfg_%RANDOM%%RANDOM%.ps1"');
+  bat.push('(');
+  for (const c of chunks) bat.push('  echo ' + c);
+  bat.push(') > "%B64%"');
+  bat.push('powershell -NoProfile -ExecutionPolicy Bypass -Command "$b=[IO.File]::ReadAllText($env:B64); [IO.File]::WriteAllBytes($env:PS1,[Convert]::FromBase64String($b))"');
+  bat.push('if errorlevel 1 goto :fail');
+  bat.push('powershell -NoProfile -ExecutionPolicy Bypass -File "%PS1%"');
+  bat.push('set "RC=%ERRORLEVEL%"');
+  bat.push('del "%B64%" "%PS1%" >nul 2>nul');
+  bat.push('echo.');
+  bat.push('if not "%RC%"=="0" echo [FAILED] exit code %RC%');
+  bat.push('pause');
+  bat.push('exit /b %RC%');
+  bat.push(':fail');
+  bat.push('echo [FAILED] cannot decode embedded PowerShell script.');
+  bat.push('pause');
+  bat.push('exit /b 1');
+  bat.push('');
+  return bat.join('\r\n');
+}
+
+/* 给 Node 端测试用（浏览器里无影响） */
+if (typeof globalThis !== 'undefined') {
+  globalThis.__cfgTool = { SCHEMA, FIELDS, FIELD_BY_KEY, defaultValues, fmtField, parseHeader, validateState, buildPs, buildBat, utf16leBase64, applyToHeaderText, fmtStamp };
+}
+
+/* =====================================================================
+ * 3. 页面 UI（只在浏览器里执行）
+ * ===================================================================== */
+if (typeof document !== 'undefined') {
+  (function initUi() {
+    const LS_KEY = 'vet6_config_editor_v1';
+    const state = {
+      values: defaultValues(),
+      baseline: defaultValues(),
+      baselineLabel: '内置默认值',
+      projPath: DEFAULT_PROJ,
+      dirHandle: null,     /* 比赛工程 根文件夹的 FileSystemDirectoryHandle（file:// 备用模式用） */
+      fileHandles: null,   /* { user: CompetitionConfig.h 句柄, board: board_config.h 句柄 } */
+      dirHandles: null,    /* { user: User 目录句柄, board: Config 目录句柄 } */
+      dirName: '',
+    };
+
+    const $ = id => document.getElementById(id);
+    const formEl = $('form');
+    const msgsEl = $('msgs');
+    const diffWrap = $('diffWrap');
+    const diffCount = $('diffCount');
+    const btnGen = $('btnGen');
+    const genHint = $('genHint');
+    const genResult = $('genResult');
+    const fileStatus = $('fileStatus');
+    const projPathEl = $('projPath');
+    const targetPath = $('targetPath');
+    const btnSave = $('btnSave');
+    const saveHint = $('saveHint');
+    const saveResult = $('saveResult');
+    const btnOpenDir = $('btnOpenDir');
+    const dirStatus = $('dirStatus');
+
+    /* 由 打开配置网页.bat 起的本地小服务（http://127.0.0.1:端口）→ 自动读写，不用选文件夹；
+       直接打开 index.html（file://）→ 走 FSA（选 User 文件夹）那套。 */
+    const HTTP_MODE = (typeof location !== 'undefined') && location.protocol === 'http:' &&
+      (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function headerPathOf(p) {
+      return String(p || '').replace(/[\\/]+$/, '') + '\\User\\CompetitionConfig.h';
+    }
+
+    /* ---------- 渲染表单 ---------- */
+    function fieldHtml(f) {
+      if (f.kind === 'role') {
+        return '<div class="roleGrid">' + f.options.map(o =>
+          '<button type="button" class="roleCard" data-rolekey="' + esc(o.key) + '" data-v="1">' +
+            '<span class="rcTitle">' + esc(o.label) + '</span>' +
+            '<span class="rcDesc">' + esc(o.desc) + '</span>' +
+          '</button>').join('') + '</div>';
+      }
+      const id = 'f_' + f.key;
+      let control = '';
+      if (f.kind === 'bool') {
+        control = '<div class="seg" data-seg="' + esc(f.key) + '">' +
+          '<button type="button" data-key="' + esc(f.key) + '" data-v="1">' + esc(f.trueLabel || '1 = 是') + '</button>' +
+          '<button type="button" data-key="' + esc(f.key) + '" data-v="0">' + esc(f.falseLabel || '0 = 否') + '</button>' +
+          '</div>';
+      } else if (f.kind === 'enum') {
+        control = '<select class="inp" data-key="' + esc(f.key) + '" data-kind="enum" id="' + id + '">' +
+          f.options.map(o => '<option value="' + o.v + '">' + esc(o.label) + '</option>').join('') +
+          '</select>';
+      } else if (f.kind === 'int') {
+        control = '<input class="inp num" type="number" step="1" data-key="' + esc(f.key) + '" data-kind="int" id="' + id + '"' +
+          (f.min !== undefined ? ' min="' + f.min + '"' : '') + (f.max !== undefined ? ' max="' + f.max + '"' : '') + '>';
+      } else if (f.kind === 'hex') {
+        control = '<input class="inp num" type="text" data-key="' + esc(f.key) + '" data-kind="hex" id="' + id + '" spellcheck="false" autocomplete="off" placeholder="0x' + '0'.repeat((f.width || 2) - 1) + '0">';
+      } else {
+        control = '<input class="inp' + (f.password ? ' pwd' : '') + '" type="' + (f.password ? 'password' : 'text') + '" data-key="' + esc(f.key) + '" data-kind="str" id="' + id + '" autocomplete="off" spellcheck="false">';
+      }
+      const help = f.help ? '<div class="help">' + esc(f.help) + '</div>' : '';
+      const label = f.kind === 'bool'
+        ? '<span>' + esc(f.label) + '</span>'
+        : '<label for="' + id + '">' + esc(f.label) + '</label>';
+      return '<div class="field" data-field="' + esc(f.key) + '">' +
+        '<div class="flabel">' + label + '<code>' + esc(f.key) + '</code></div>' +
+        control + help + '</div>';
+    }
+
+    formEl.innerHTML = SCHEMA.map(sec =>
+      '<section class="card sec" id="sec_' + sec.id + '">' +
+        '<div class="secHead"><h2>' + esc(sec.title) + '</h2></div>' +
+        (sec.desc ? '<p class="desc">' + esc(sec.desc) + '</p>' : '') +
+        '<div class="fields">' + sec.fields.map(fieldHtml).join('') + '</div>' +
+      '</section>').join('');
+
+    /* ---------- 同步控件 ← state ---------- */
+    function hexDisplay(f, v) {
+      let h = (Number(v) >>> 0).toString(16).toUpperCase();
+      while (h.length < (f.width || 2)) h = '0' + h;
+      return '0x' + h;
+    }
+
+    function syncInputs() {
+      for (const f of FIELDS) {
+        if (f.kind === 'bool' && f.isRole) continue; /* role 按钮统一在下面按值判断 */
+        const el = document.getElementById('f_' + f.key);
+        if (f.kind === 'bool') {
+          const box = formEl.querySelector('.seg[data-seg="' + f.key + '"]');
+          if (box) for (const b of box.querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.v) === state.values[f.key]);
+        } else if (f.kind === 'enum') {
+          if (el) el.value = String(state.values[f.key]);
+        } else if (f.kind === 'hex') {
+          if (el && document.activeElement !== el) el.value = hexDisplay(f, state.values[f.key]);
+        } else if (f.kind === 'int') {
+          if (el && document.activeElement !== el) el.value = String(state.values[f.key]);
+        } else if (el && document.activeElement !== el) {
+          el.value = state.values[f.key];
+        }
+      }
+      /* role cards */
+      const roleKey = (state.values.APP_ROLE_NODE1 === 1) ? 'APP_ROLE_NODE1'
+        : (state.values.APP_ROLE_NODE2 === 1) ? 'APP_ROLE_NODE2'
+        : (state.values.APP_ROLE_GATEWAY === 1) ? 'APP_ROLE_GATEWAY' : '';
+      for (const c of formEl.querySelectorAll('.roleCard')) c.classList.toggle('on', c.dataset.rolekey === roleKey);
+      projPathEl.value = state.projPath;
+      targetPath.textContent = headerPathOf(state.projPath);
+    }
+
+    /* ---------- 改动 → state ---------- */
+    function persist() {
+      try {
+        localStorage.setItem(LS_KEY, JSON.stringify({ values: state.values, projPath: state.projPath }));
+      } catch (e) { /* ignore */ }
+    }
+
+    function setValue(key, v) {
+      state.values[key] = v;
+      persist();
+      refresh();
+    }
+
+    formEl.addEventListener('click', ev => {
+      const rbtn = ev.target.closest('button.roleCard');
+      if (rbtn) {
+        for (const o of SCHEMA[0].fields[0].options) {
+          state.values[o.key] = (o.key === rbtn.dataset.rolekey) ? 1 : 0;
+        }
+        persist();
+        syncRoleCards();
+        refresh();
+        return;
+      }
+      const b = ev.target.closest('.seg button[data-key]');
+      if (b) {
+        setValue(b.dataset.key, Number(b.dataset.v));
+        syncInputs();
+        refresh();
+      }
+    });
+
+    formEl.addEventListener('input', ev => {
+      const el = ev.target;
+      const key = el.dataset.key;
+      if (!key) return;
+      const f = FIELD_BY_KEY[key];
+      if (!f) return;
+      if (f.kind === 'str') {
+        setValue(key, el.value);
+      } else if (f.kind === 'int') {
+        const n = el.value.trim() === '' ? NaN : Number(el.value);
+        setValue(key, Number.isFinite(n) ? n : NaN);
+      } else if (f.kind === 'hex') {
+        const t = el.value.trim().replace(/^0x/i, '').replace(/(UL|U|L)$/i, '');
+        const n = /^[0-9a-fA-F]+$/.test(t) ? parseInt(t, 16) : NaN;
+        setValue(key, n);
+      }
+    });
+
+    formEl.addEventListener('change', ev => {
+      const el = ev.target;
+      if (el.dataset.kind === 'enum') setValue(el.dataset.key, Number(el.value));
+      if (el.dataset.kind === 'hex') syncInputs(); /* 失焦后规范成 0xXXXX */
+    });
+
+    function syncRoleCards() {
+      const roleKey = (state.values.APP_ROLE_NODE1 === 1) ? 'APP_ROLE_NODE1'
+        : (state.values.APP_ROLE_NODE2 === 1) ? 'APP_ROLE_NODE2'
+        : (state.values.APP_ROLE_GATEWAY === 1) ? 'APP_ROLE_GATEWAY' : '';
+      for (const c of formEl.querySelectorAll('.roleCard')) c.classList.toggle('on', c.dataset.rolekey === roleKey);
+      for (const f of FIELDS) {
+        if (!f.isRole) continue;
+        const box = formEl.querySelector('.seg[data-seg="' + f.key + '"]');
+        if (box) for (const b of box.querySelectorAll('button')) b.classList.toggle('on', Number(b.dataset.v) === state.values[f.key]);
+      }
+    }
+
+    projPathEl.addEventListener('input', () => {
+      state.projPath = projPathEl.value.trim();
+      targetPath.textContent = headerPathOf(state.projPath);
+      persist();
+      refresh();
+    });
+
+    /* ---------- 刷新：校验 + diff + 按钮 ---------- */
+    function refresh() {
+      const { errors, warnings } = validateState(state.values);
+      let html = '';
+      for (const e of errors) html += '<div class="msg error">✖ ' + esc(e) + '</div>';
+      for (const w of warnings) html += '<div class="msg warn">⚠ ' + esc(w) + '</div>';
+      msgsEl.innerHTML = html;
+
+      const changed = [];
+      for (const f of FIELDS) {
+        const nv = state.values[f.key], ov = state.baseline[f.key];
+        const nlit = (typeof nv === 'number' && !Number.isFinite(nv)) ? '(无效)' : fmtField(f, nv);
+        const olit = fmtField(f, ov);
+        if (nlit !== olit) changed.push({ key: f.key, old: olit, now: nlit });
+      }
+      diffCount.textContent = changed.length + ' 项将修改';
+      if (!changed.length) {
+        diffWrap.innerHTML = '<p class="muted" style="margin:6px 0">与基线（' + esc(state.baselineLabel) + '）一致，没有要修改的宏。</p>';
+      } else {
+        diffWrap.innerHTML = '<table class="diff"><thead><tr><th>宏</th><th>旧值（' + esc(state.baselineLabel) + '）</th><th>新值</th></tr></thead><tbody>' +
+          changed.map(c => '<tr><td class="k">' + esc(c.key) + '</td><td class="old">' + esc(c.old) + '</td><td class="new">' + esc(c.now) + '</td></tr>').join('') +
+          '</tbody></table>';
+      }
+
+      const badPath = !state.projPath || !/[\\\/]/.test(state.projPath);
+      btnGen.disabled = errors.length > 0 || badPath || !changed.length;
+      if (errors.length) genHint.textContent = '有 ' + errors.length + ' 个错误，先修正再生成';
+      else if (badPath) genHint.textContent = '工程路径不对（示例：' + DEFAULT_PROJ + '）';
+      else if (!changed.length) genHint.textContent = '没有改动，无需生成';
+      else genHint.textContent = '备用流程：将修改 ' + changed.length + ' 项；生成后双击 bat 写入';
+
+      /* --- 直接保存按钮状态（本地服务 / FSA 两种模式） --- */
+      const canSave = HTTP_MODE ? true : !!(state.dirHandle && state.fileHandles);
+      btnSave.disabled = errors.length > 0 || !canSave || !changed.length;
+      if (!canSave) saveHint.textContent = '先点上面「打开 比赛工程 文件夹」连接头文件';
+      else if (errors.length) saveHint.textContent = '有 ' + errors.length + ' 个错误，先修正再保存';
+      else if (!changed.length) saveHint.textContent = '没有改动，无需保存';
+      else saveHint.textContent = '将修改 ' + changed.length + ' 项并直接写回 CompetitionConfig.h / board_config.h（自动备份 + 回读校验）';
+    }
+
+    /* ---------- 读取当前头文件（只读备用；可多选 CompetitionConfig.h + board_config.h） ---------- */
+    $('fileInput').addEventListener('change', async ev => {
+      const files = ev.target.files ? Array.from(ev.target.files) : [];
+      if (!files.length) return;
+      try {
+        const baseline = defaultValues();
+        const unknown = [];
+        let n = 0;
+        let gotUser = false, gotBoard = false;
+        const names = [];
+        for (const file of files) {
+          const text = await file.text();
+          names.push(file.name);
+          const parsed = parseHeader(text);
+          for (const k of parsed.unknown) unknown.push(k);
+          if (text.indexOf('__BOARD_CONFIG_H') >= 0 || parsed.values.BOARD_UART_DEBUG_BAUD !== undefined) {
+            gotBoard = true;
+            for (const f of FIELDS) {
+              if (f.file !== 'board') continue;
+              if (parsed.values[f.key] !== undefined) { state.values[f.key] = parsed.values[f.key]; baseline[f.key] = parsed.values[f.key]; n++; }
+            }
+          } else {
+            gotUser = true;
+            for (const f of FIELDS) {
+              if (f.file !== 'user') continue;
+              if (parsed.values[f.key] !== undefined) { state.values[f.key] = parsed.values[f.key]; baseline[f.key] = parsed.values[f.key]; n++; }
+            }
+          }
+        }
+        if (!gotUser && !gotBoard) { fileStatus.textContent = '没认出文件：既不是 CompetitionConfig.h 也不是 board_config.h'; return; }
+        state.baseline = baseline;
+        state.baselineLabel = '文件 ' + names.join(' + ');
+        let msg = '已读取 ' + names.join(' + ') + '：识别 ' + n + '/' + FIELDS.length + ' 个宏';
+        if (!gotUser) msg += '；没读 CompetitionConfig.h（User 字段沿用旧值/默认）';
+        if (!gotBoard) msg += '；没读 board_config.h（波特率沿用旧值/默认）';
+        if (unknown.length) msg += '；另有 ' + unknown.length + ' 个未纳入页面的宏（原样保留）';
+        fileStatus.textContent = msg;
+        syncInputs();
+        refresh();
+      } catch (e) {
+        fileStatus.textContent = '读取失败：' + (e && e.message ? e.message : String(e));
+      }
+      ev.target.value = '';   /* 允许再次选择同样的文件 */
+    });
+
+    $('btnReset').addEventListener('click', () => {
+      state.values = defaultValues();
+      persist();
+      syncInputs();
+      refresh();
+    });
+
+    $('showPwd').addEventListener('change', ev => {
+      for (const el of formEl.querySelectorAll('input.pwd')) el.type = ev.target.checked ? 'text' : 'password';
+    });
+
+    /* ---------- 方案1：直接读写 CompetitionConfig.h（File System Access API） ---------- */
+    function idbOpen() {
+      return new Promise((resolve, reject) => {
+        const rq = indexedDB.open('vet6_cfg_editor', 1);
+        rq.onupgradeneeded = () => { rq.result.createObjectStore('kv'); };
+        rq.onsuccess = () => resolve(rq.result);
+        rq.onerror = () => reject(rq.error);
+      });
+    }
+    async function idbGet(key) {
+      try {
+        const db = await idbOpen();
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction('kv', 'readonly');
+          const rq = tx.objectStore('kv').get(key);
+          rq.onsuccess = () => resolve(rq.result);
+          rq.onerror = () => reject(rq.error);
+        });
+      } catch (e) { return undefined; }
+    }
+    async function idbSet(key, val) {
+      try {
+        const db = await idbOpen();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put(val, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (e) { /* ignore */ }
+    }
+
+    async function connectDir(dir) {
+      let userDir, cfgDir, fhU, fhB;
+      try {
+        userDir = await dir.getDirectoryHandle('User');
+        cfgDir = await dir.getDirectoryHandle('Config');
+        fhU = await userDir.getFileHandle('CompetitionConfig.h');
+        fhB = await cfgDir.getFileHandle('board_config.h');
+      } catch (e) {
+        dirStatus.innerHTML = '⚠ 所选文件夹里缺 <code>User\\CompetitionConfig.h</code> 或 <code>Config\\board_config.h</code> —— 请选 <b>比赛工程</b> 根文件夹（不是 User）。';
+        return;
+      }
+      const textU = await (await fhU.getFile()).text();
+      const textB = await (await fhB.getFile()).text();
+      const pU = parseHeader(textU), pB = parseHeader(textB);
+      const baseline = defaultValues();
+      const missing = [];
+      let n = 0;
+      for (const f of FIELDS) {
+        const src = (f.file === 'board') ? pB.values : pU.values;
+        if (src[f.key] === undefined) { missing.push(f.key); }
+        else { state.values[f.key] = src[f.key]; baseline[f.key] = src[f.key]; n++; }
+      }
+      state.baseline = baseline;
+      state.baselineLabel = '文件（User + Config）';
+      state.dirHandle = dir;
+      state.dirName = dir.name || '比赛工程';
+      state.fileHandles = { user: fhU, board: fhB };
+      state.dirHandles = { user: userDir, board: cfgDir };
+      let msg = '✅ 已连接 <b>' + esc(state.dirName) + '</b> 文件夹：读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏（User\\CompetitionConfig.h + Config\\board_config.h）';
+      if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '，沿用默认值）';
+      const unk = pU.unknown.concat(pB.unknown);
+      if (unk.length) msg += '（另有 ' + unk.length + ' 个未纳入页面的宏，原样保留）';
+      dirStatus.innerHTML = msg;
+      saveResult.innerHTML = '';
+      try { await idbSet('projDir', dir); } catch (e) { /* ignore */ }
+      syncInputs();
+      refresh();
+    }
+
+    btnOpenDir.addEventListener('click', async () => {
+      if (HTTP_MODE) return;   /* 本地服务模式：自动连接，不需要选文件夹 */
+      if (typeof window.showDirectoryPicker !== 'function') {
+        dirStatus.textContent = '⚠ 当前浏览器不支持 File System Access API —— 请用 Edge 或 Chrome 打开本页。';
+        return;
+      }
+      try {
+        if (state.dirHandle) {
+          let p = 'denied';
+          try { p = await state.dirHandle.requestPermission({ mode: 'readwrite' }); } catch (e) { p = 'denied'; }
+          if (p === 'granted') { await connectDir(state.dirHandle); return; }
+          state.dirHandle = null;
+          state.fileHandles = null;
+          state.dirHandles = null;
+          dirStatus.textContent = '文件夹授权未通过 —— 再点一次「打开 比赛工程 文件夹」重新选择。';
+          refresh();
+          return;
+        }
+        const dir = await window.showDirectoryPicker({ id: 'vet6-proj', mode: 'readwrite' });
+        await connectDir(dir);
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;   /* 用户取消选择 */
+        dirStatus.textContent = '打开文件夹失败：' + (e && e.message ? e.message : String(e));
+      }
+    });
+
+    btnSave.addEventListener('click', async () => {
+      if (HTTP_MODE) { await saveViaServer(); return; }
+      const { errors } = validateState(state.values);
+      if (errors.length) { saveResult.innerHTML = '<div class="msg error">✖ 有错误未修正，不能保存。</div>'; return; }
+      if (!state.dirHandle || !state.fileHandles) { saveResult.innerHTML = '<div class="msg error">✖ 先点「打开 比赛工程 文件夹」。</div>'; return; }
+      btnSave.disabled = true;
+      saveResult.innerHTML = '<div class="msg warn">⏳ 正在写入 CompetitionConfig.h / board_config.h …</div>';
+      try {
+        const files = [
+          { key: 'user', name: 'CompetitionConfig.h', fh: state.fileHandles.user, dir: state.dirHandles.user },
+          { key: 'board', name: 'board_config.h', fh: state.fileHandles.board, dir: state.dirHandles.board },
+        ];
+        const changedAll = [];
+        const baks = [];
+        for (const fd of files) {
+          const orig = await (await fd.fh.getFile()).text();
+          const res = applyToHeaderText(orig, state.values, fd.key);
+          if (res.missing.length) throw new Error(fd.name + ' 里找不到这些宏：' + res.missing.join('、'));
+          if (!res.changed.length) continue;
+          const stamp = fmtStamp(new Date());
+          let bakName = fd.name + '.bak-' + stamp;
+          try { await fd.dir.getFileHandle(bakName); bakName = bakName + '-' + Math.floor(100 + Math.random() * 900); } catch (e) { /* 不存在：直接用 */ }
+          const bh = await fd.dir.getFileHandle(bakName, { create: true });
+          const bw = await bh.createWritable();
+          await bw.write(orig);
+          await bw.close();
+          const w = await fd.fh.createWritable();
+          await w.write(res.text);
+          await w.close();
+          const vtext = await (await fd.fh.getFile()).text();
+          const pv = parseHeader(vtext).values;
+          const bad = FIELDS.filter(f => f.file === fd.key && ((pv[f.key] === undefined) || JSON.stringify(pv[f.key]) !== JSON.stringify(state.values[f.key]))).map(f => f.key);
+          if (bad.length) {
+            const rw = await fd.fh.createWritable(); await rw.write(orig); await rw.close();
+            throw new Error(fd.name + ' 回读校验失败（' + bad.join('、') + '），已还原');
+          }
+          changedAll.push(...res.changed.map(c => c.key));
+          baks.push(bakName);
+        }
+        if (!changedAll.length) {
+          saveResult.innerHTML = '<div class="msg ok">没有需要修改的项（文件已经是这些值）。</div>';
+          return;
+        }
+        state.baseline = Object.assign({}, state.values);
+        state.baselineLabel = '文件（User + Config）';
+        saveResult.innerHTML = '<div class="msg ok">✅ 已写入 <b>' + changedAll.length + '</b> 项：<code>' + esc(changedAll.join(', ')) + '</code><br>' +
+          '备份：<code>' + esc(baks.join('、')) + '</code>（各文件同目录）；回读校验 ' + FIELDS.length + '/' + FIELDS.length + ' 通过。<br>' +
+          '下一步：回 Keil <b>Rebuild</b>；Keil 里开着这些文件的话请让它重新载入。</div>';
+      } catch (e) {
+        saveResult.innerHTML = '<div class="msg error">✖ 保存失败：' + esc(e && e.message ? e.message : String(e)) + '</div>';
+      } finally {
+        refresh();
+      }
+    });
+
+    /* ---------- 本地服务模式（http://127.0.0.1:端口）：自动读写两份头文件，不用选文件夹 ---------- */
+    const FILE_DESC = [
+      { key: 'user', q: '', name: 'CompetitionConfig.h' },
+      { key: 'board', q: '?f=board', name: 'board_config.h' },
+    ];
+
+    async function connectServer() {
+      try {
+        const texts = {};
+        const paths = [];
+        for (const fd of FILE_DESC) {
+          const r = await fetch('/api/read' + fd.q, { cache: 'no-store' });
+          if (!r.ok) throw new Error(fd.name + ' HTTP ' + r.status);
+          texts[fd.key] = await r.text();
+          let p = r.headers.get('X-Config-Path') || '';
+          try { p = decodeURIComponent(p); } catch (e) {}
+          if (p) paths.push(p);
+        }
+        const parsed = { user: parseHeader(texts.user), board: parseHeader(texts.board) };
+        const baseline = defaultValues();
+        const missing = [];
+        let n = 0;
+        for (const f of FIELDS) {
+          const src = parsed[f.file].values;
+          if (src[f.key] === undefined) { missing.push(f.key); }
+          else { state.values[f.key] = src[f.key]; baseline[f.key] = src[f.key]; n++; }
+        }
+        state.baseline = baseline;
+        state.baselineLabel = '本地服务读入';
+        const unknown = parsed.user.unknown.concat(parsed.board.unknown);
+        let msg = '✅ 本地服务已连接：<code>' + esc(paths.join('  +  ') || 'User\\CompetitionConfig.h + Config\\board_config.h') + '</code>　已读入 <b>' + n + '/' + FIELDS.length + '</b> 个宏';
+        if (missing.length) msg += '（缺 ' + esc(missing.join('、')) + '）';
+        if (unknown.length) msg += '（另有 ' + unknown.length + ' 个未纳入页面的宏，原样保留）';
+        dirStatus.innerHTML = msg;
+        syncInputs();
+        refresh();
+      } catch (e) {
+        dirStatus.innerHTML = '⚠ 本地服务连接失败：' + esc(e && e.message ? e.message : String(e)) + '（请确认「打开配置网页.bat」的黑窗口还开着）';
+      }
+    }
+
+    async function saveViaServer() {
+      const { errors } = validateState(state.values);
+      if (errors.length) { saveResult.innerHTML = '<div class="msg error">✖ 有错误未修正，不能保存。</div>'; return; }
+      btnSave.disabled = true;
+      saveResult.innerHTML = '<div class="msg warn">⏳ 正在写入 CompetitionConfig.h / board_config.h …</div>';
+      try {
+        const changedAll = [];
+        const baks = [];
+        for (const fd of FILE_DESC) {
+          /* 1) 再读一次最新原文（防别人刚改过） */
+          const rr = await fetch('/api/read' + fd.q, { cache: 'no-store' });
+          if (!rr.ok) throw new Error('读取 ' + fd.name + ' 失败 HTTP ' + rr.status);
+          const orig = await rr.text();
+          const res = applyToHeaderText(orig, state.values, fd.key);
+          if (res.missing.length) throw new Error(fd.name + ' 里找不到这些宏：' + res.missing.join('、'));
+          if (!res.changed.length) continue;
+          /* 2) POST 给本地服务：备份 → 写回 → 回读（失败还原） */
+          const wr = await fetch('/api/write' + fd.q, { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: res.text });
+          const wtxt = await wr.text();
+          let j = null;
+          try { j = JSON.parse(wtxt); } catch (e) {}
+          if (!wr.ok || !j || !j.ok) throw new Error((j && j.error) ? j.error : ('HTTP ' + wr.status + ' ' + wtxt.slice(0, 200)));
+          changedAll.push(...res.changed.map(c => c.key));
+          if (j.backup) baks.push(String(j.backup).split(/[\\/]/).pop());
+        }
+        if (!changedAll.length) {
+          saveResult.innerHTML = '<div class="msg ok">没有需要修改的项（文件已经是这些值）。</div>';
+          return;
+        }
+        /* 3) 页面再回读校验两个文件共 50 项 */
+        for (const fd of FILE_DESC) {
+          const vr = await fetch('/api/read' + fd.q, { cache: 'no-store' });
+          const vtext = await vr.text();
+          const pv = parseHeader(vtext).values;
+          const bad = FIELDS.filter(f => f.file === fd.key && ((pv[f.key] === undefined) || JSON.stringify(pv[f.key]) !== JSON.stringify(state.values[f.key]))).map(f => f.key);
+          if (bad.length) throw new Error(fd.name + ' 回读校验失败（' + bad.join('、') + '）');
+        }
+        state.baseline = Object.assign({}, state.values);
+        state.baselineLabel = '本地服务读入';
+        saveResult.innerHTML = '<div class="msg ok">✅ 已写入 <b>' + changedAll.length + '</b> 项：<code>' + esc(changedAll.join(', ')) + '</code><br>' +
+          '备份：<code>' + esc(baks.join('、')) + '</code>（同目录）；回读校验 ' + FIELDS.length + '/' + FIELDS.length + ' 通过。<br>' +
+          '下一步：回 Keil <b>Rebuild</b>；Keil 里开着这些文件的话请让它重新载入。</div>';
+      } catch (e) {
+        saveResult.innerHTML = '<div class="msg error">✖ 保存失败：' + esc(e && e.message ? e.message : String(e)) + '</div>';
+      } finally {
+        refresh();
+      }
+    }
+
+    /* 打开页面时，尝试恢复上次选过的 比赛工程 文件夹句柄（权限过期就提示点一次按钮重新授权） */
+    async function restoreDir() {
+      try {
+        if (typeof indexedDB === 'undefined') return;
+        const h = await idbGet('projDir');
+        if (!h) return;
+        let p = 'prompt';
+        try { p = await h.queryPermission({ mode: 'readwrite' }); } catch (e) { p = 'prompt'; }
+        if (p === 'granted') {
+          await connectDir(h);
+        } else {
+          state.dirHandle = h;
+          dirStatus.innerHTML = '上次的 <b>比赛工程</b> 文件夹授权已过期 —— 点「📂 打开 比赛工程 文件夹」允许一下即可（不用重新选）。';
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    /* ---------- 生成并下载 bat ---------- */
+    btnGen.addEventListener('click', () => {
+      const { errors } = validateState(state.values);
+      if (errors.length) return;
+      const bat = buildBat(state.values, state.projPath);
+      const blob = new Blob([bat], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'apply_config.bat';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+      genResult.innerHTML = '<div class="msg ok">✅ 已生成 <b>apply_config.bat</b> 并开始下载。' +
+        '请到浏览器下载目录双击它 → 写入 <code>' + esc(headerPathOf(state.projPath)) + '</code>。' +
+        '（bat 含明文口令，别提交/别外传；双击后看一眼打印的修改清单，再回 Keil Rebuild。）</div>';
+    });
+
+    /* ---------- 初始：恢复上次（localStorage） ---------- */
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      if (saved && saved.values) {
+        for (const f of FIELDS) {
+          const v = saved.values[f.key];
+          if (v === undefined || v === null) continue;
+          if (f.kind === 'str') { if (typeof v === 'string') state.values[f.key] = v; }
+          else if (typeof v === 'number' && Number.isFinite(v)) state.values[f.key] = v;
+        }
+      }
+      if (saved && typeof saved.projPath === 'string' && saved.projPath) state.projPath = saved.projPath;
+    } catch (e) { /* ignore */ }
+
+    syncInputs();
+    refresh();
+    if (HTTP_MODE) {
+      /* 本地服务模式：自动连接，隐藏「打开 比赛工程 文件夹」按钮，改说明文字 */
+      btnOpenDir.style.display = 'none';
+      const intro = document.getElementById('intro');
+      if (intro) intro.innerHTML = '本地服务模式：已自动定位 <code>User/CompetitionConfig.h</code> + <code>Config/board_config.h</code>（相对 tools/config_editor 的 <code>../../</code>）—— 改表单 → 点「💾 保存到 CompetitionConfig.h」直接写回（自动备份 + 回读校验）。';
+      connectServer();
+    } else {
+      restoreDir();
+    }
+  })();
+}
+</script>
+</body>
+</html>

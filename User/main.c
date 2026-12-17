@@ -50,12 +50,15 @@
   */
 static void Led_Heartbeat_Task(void)
 {
-  static uint32_t t_beat;
+#if !LINK_USE_BLE
+    static uint32_t t_beat;
 
-  if (Timer_Expired(&t_beat, 500U) != 0U)
-  {
-    Board_GPIO_Toggle(LED1);
-  }
+    if (Timer_Expired(&t_beat, 500U) != 0U)
+    {
+        Board_GPIO_Toggle(LED1);
+    }
+#endif
+    /* LINK_USE_BLE=1：LED1 归蓝牙主从演示里的 "+LED1 ON/OFF" 控制，这里不抢着翻转。 */
 }
 #endif
 

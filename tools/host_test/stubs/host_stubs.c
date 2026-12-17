@@ -4,6 +4,7 @@
 
 #include "uart_app.h"
 #include "rs485_bus.h"
+#include "radiolink.h"
 
 uint32_t Board_Millis(void)
 {
@@ -11,6 +12,34 @@ uint32_t Board_Millis(void)
 
     tick++;
     return tick;
+}
+
+uint8_t Timer_Expired(uint32_t *last, uint32_t period)
+{
+    (void)last;
+    (void)period;
+    return 0U;
+}
+
+uint8_t Timer_Timeout(uint32_t *last, uint32_t timeout)
+{
+    (void)last;
+    (void)timeout;
+    return 0U;
+}
+
+bool RadioLink_Ready(rl_mod_t mod)
+{
+    (void)mod;
+    return false;
+}
+
+bool RadioLink_Send(rl_mod_t mod, const uint8_t *buf, uint16_t len)
+{
+    (void)mod;
+    (void)buf;
+    (void)len;
+    return false;
 }
 
 void Uart_Printf(uart_ch_t ch, const char *format, ...)

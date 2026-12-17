@@ -15,7 +15,8 @@
   *
   * ==================== 非阻塞口径 ====================
   *   Task 只推进定时器和重发，单次不等待；收包在 Esp12 回调里逐字节喂解析器。
-  *   本工程所有帧剩余长度 < 128，剩余长度按 1 字节处理（更大帧直接丢弃）。
+  *   PUBLISH 发送按 MQTT 规范编码变长剩余长度（受 512B 帧缓冲上限）；
+  *   接收拆帧仍按 1 字节剩余长度处理（当前服务端下行帧都远小于 128B）。
   */
 #include "mqtt_tcp.h"
 
@@ -81,6 +82,7 @@ static uint8_t s_pkt[MQTT_TCP_FRAME_MAX];
 static uint16_t mqtt_build_connect(uint16_t *remain);
 static uint16_t mqtt_build_subscribe(uint16_t *remain);
 static uint16_t mqtt_build_publish(const char *payload, uint16_t *remain);
+static uint8_t  mqtt_encode_rem_len(uint16_t remain, uint8_t *out);
 static bool mqtt_send_frame(uint16_t len, uint16_t remain);
 static bool mqtt_do_connect(void);
 static bool mqtt_do_subscribe(void);
@@ -169,26 +171,43 @@ static uint16_t mqtt_build_subscribe(uint16_t *remain)
   * 函    数：组 PUBLISH(QoS0) 报文到 s_pkt
   * 参    数：payload JSON；remain 输出剩余长度
   * 返 回 值：帧总长度，0 = 失败
+  * 注    意：剩余长度超过 127 时按 MQTT 变长整数编码（本工程最大 2 字节）。
   */
 static uint16_t mqtt_build_publish(const char *payload, uint16_t *remain)
 {
     const char *topic = CELL_MQTT_PUB_TOPIC;
-    uint16_t topic_n = (uint16_t)strlen(topic);
-    uint16_t payload_n = (uint16_t)strlen(payload);
+    uint16_t topic_n;
+    uint16_t payload_n;
     uint16_t r;
     uint16_t p = 0U;
+    uint8_t  enc[3];
+    uint8_t  enc_n;
+    uint8_t  i;
+    uint32_t total;
 
-    if ((payload == NULL) || (topic_n == 0U))
+    if (payload == NULL)
     {
         return 0U;
     }
-    r = (uint16_t)(2U + topic_n + payload_n);
-    if ((r >= 128U) || ((uint32_t)r + 2U > (uint32_t)sizeof(s_pkt)))
+    topic_n = (uint16_t)strlen(topic);
+    payload_n = (uint16_t)strlen(payload);
+    total = 2U + (uint32_t)topic_n + (uint32_t)payload_n;
+    if ((topic_n == 0U) || (total > 0xFFFFUL))
     {
         return 0U;
     }
+    r = (uint16_t)total;
+    enc_n = mqtt_encode_rem_len(r, enc);
+    if (((uint32_t)1U + (uint32_t)enc_n + (uint32_t)r) > (uint32_t)sizeof(s_pkt))
+    {
+        return 0U;
+    }
+
     s_pkt[p++] = MQTT_TCP_T_PUBLISH;            /* QoS0, retain=0 */
-    s_pkt[p++] = (uint8_t)r;
+    for (i = 0U; i < enc_n; i++)
+    {
+        s_pkt[p++] = enc[i];
+    }
     s_pkt[p++] = (uint8_t)((topic_n >> 8) & 0xFFU);
     s_pkt[p++] = (uint8_t)(topic_n & 0xFFU);
     memcpy(&s_pkt[p], topic, topic_n);  p = (uint16_t)(p + topic_n);
@@ -498,6 +517,31 @@ bool MqttTcp_Ready(void)
 }
 
 /**
+  * 函    数：按 MQTT 3.1.1 规范把剩余长度编码成 1~3 字节变长整数
+  * 参    数：remain 剩余长度；out 输出缓冲（至少 3 字节）
+  * 返 回 值：写入字节数
+  * 注    意：每字节低 7 位存数值，最高位表示后面还有字节；十进制 151 编成 97 01。
+  */
+static uint8_t mqtt_encode_rem_len(uint16_t remain, uint8_t *out)
+{
+    uint8_t n = 0U;
+    uint8_t b;
+
+    do
+    {
+        b = (uint8_t)(remain % 128U);
+        remain = (uint16_t)(remain / 128U);
+        if (remain > 0U)
+        {
+            b = (uint8_t)(b | 0x80U);
+        }
+        out[n++] = b;
+    } while (remain > 0U);
+
+    return n;
+}
+
+/**
   * 函    数：把一条 JSON 按 PUB_TOPIC 封成 MQTT PUBLISH(QoS0) 发出
   * 参    数：payload NUL 结尾的 JSON
   * 返 回 值：true = 已入队
@@ -555,12 +599,18 @@ const char *MqttTcp_StateStr(void)
 /**
   * 函    数：纯软件自检：组包不碰串口
   * 参    数：无
-  * 返 回 值：0 = 全过；1 = CONNECT 组包错；2 = SUBSCRIBE 错；3 = PUBLISH 错
+  * 返 回 值：0 = 全过；1 = CONNECT 组包错；2 = SUBSCRIBE 错；
+  *           3 = PUBLISH / 剩余长度编码错
   */
 int MqttTcp_SelfTest(void)
 {
     uint16_t remain = 0U;
     uint16_t len;
+    uint16_t topic_n = (uint16_t)strlen(CELL_MQTT_PUB_TOPIC);
+    uint16_t payload_n;
+    uint8_t  enc[3];
+    uint8_t  enc_n;
+    char     payload[161];
 
     len = mqtt_build_connect(&remain);
     if ((len == 0U) || (s_pkt[0] != MQTT_TCP_T_CONNECT) || (s_pkt[1] != (uint8_t)remain))
@@ -573,7 +623,46 @@ int MqttTcp_SelfTest(void)
         return 2;
     }
     len = mqtt_build_publish("{\"id\":\"led\",\"value\":\"50\"}", &remain);
-    if ((len == 0U) || (s_pkt[0] != MQTT_TCP_T_PUBLISH))
+    if ((len == 0U) || (s_pkt[0] != MQTT_TCP_T_PUBLISH) ||
+        (s_pkt[1] != (uint8_t)remain) || (len != (uint16_t)(remain + 2U)))
+    {
+        return 3;
+    }
+
+    /* 剩余长度编码边界：127 一字节，128 两字节，151 = 0x97 0x01 */
+    enc_n = mqtt_encode_rem_len(127U, enc);
+    if ((enc_n != 1U) || (enc[0] != 0x7FU))
+    {
+        return 3;
+    }
+    enc_n = mqtt_encode_rem_len(128U, enc);
+    if ((enc_n != 2U) || (enc[0] != 0x80U) || (enc[1] != 0x01U))
+    {
+        return 3;
+    }
+    enc_n = mqtt_encode_rem_len(151U, enc);
+    if ((enc_n != 2U) || (enc[0] != 0x97U) || (enc[1] != 0x01U))
+    {
+        return 3;
+    }
+
+    /* 实际长 PUBLISH：按当前 topic 反推 payload 长度，凑出 remaining=151 */
+    if (topic_n >= 149U)
+    {
+        return 3;
+    }
+    payload_n = (uint16_t)(151U - 2U - topic_n);
+    if ((payload_n == 0U) || (payload_n > 160U))
+    {
+        return 3;
+    }
+    memset(payload, 'A', payload_n);
+    payload[payload_n] = '\0';
+
+    len = mqtt_build_publish(payload, &remain);
+    if ((len == 0U) || (s_pkt[0] != MQTT_TCP_T_PUBLISH) || (remain != 151U) ||
+        (s_pkt[1] != 0x97U) || (s_pkt[2] != 0x01U) ||
+        (len != (uint16_t)(1U + 2U + remain)))
     {
         return 3;
     }

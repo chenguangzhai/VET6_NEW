@@ -28,3 +28,7 @@ __pycache__/
 
 # local editor state / logs (c_cpp_properties 里是本机绝对路径)
 .vscode/
+
+# tools/config_editor 生成物（apply_config.bat 里含 SSID/密码明文，绝不入库）
+apply_config*.bat
+*.bak-*

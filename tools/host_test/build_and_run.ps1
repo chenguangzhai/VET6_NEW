@@ -16,8 +16,10 @@ $cloudDir = Join-Path $proj 'Application\Middle\CloudPayload'
 $userDir = Join-Path $proj 'User'
 $modbusDir = Join-Path $proj 'Application\Middle\Modbus'
 $uartDir = Join-Path $proj 'Application\BSP\UART'
+$mqttDir = Join-Path $proj 'Application\Middle\MqttTcp'
+$radioLinkDir = Join-Path $proj 'Application\BSP\RadioLink'
 $cjsonDir = Join-Path $proj 'ThirdParty\cJSON'
-$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$cjsonDir")
+$inc = @("-I$stubs", "-I$jsonDir", "-I$cloudDir", "-I$userDir", "-I$modbusDir", "-I$uartDir", "-I$mqttDir", "-I$radioLinkDir", "-I$cjsonDir")
 $cflags = @('-std=c11','-O1','-g','-Wall')
 
 function Compile-One([string]$src, [string]$name, [string[]]$extra = @()) {
@@ -33,13 +35,15 @@ $modbus = Compile-One (Join-Path $proj 'Application\Middle\Modbus\modbus_rtu.c')
 $cjson = Compile-One (Join-Path $proj 'ThirdParty\cJSON\cJSON.c') 'cJSON.o'
 $cloud = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload.o'
 $cloud1 = Compile-One (Join-Path $proj 'Application\Middle\CloudPayload\cloud_payload.c') 'cloud_payload_m1.o' @('-DCLOUD_PAYLOAD_MODE=1')
+$mqtt = Compile-One (Join-Path $proj 'Application\Middle\MqttTcp\mqtt_tcp.c') 'mqtt_tcp.o'
 
 $allPass = $true
 foreach ($suite in @(
     @{ Name='test_json';   Src='tests\test_json.c';   Objs=@($json,$cjson,$stub);              Defines=@() },
     @{ Name='test_modbus'; Src='tests\test_modbus.c'; Objs=@($modbus,$stub);                    Defines=@() },
     @{ Name='test_cloud_payload_mode0'; Src='tests\test_cloud_payload.c'; Objs=@($cloud,$json,$cjson,$stub);  Defines=@() },
-    @{ Name='test_cloud_payload_mode1'; Src='tests\test_cloud_payload.c'; Objs=@($cloud1,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=1') }
+    @{ Name='test_cloud_payload_mode1'; Src='tests\test_cloud_payload.c'; Objs=@($cloud1,$json,$cjson,$stub); Defines=@('-DCLOUD_PAYLOAD_MODE=1') },
+    @{ Name='test_mqtt_tcp'; Src='tests\test_mqtt_tcp.c'; Objs=@($mqtt,$stub); Defines=@() }
 )) {
     $o = Compile-One (Join-Path $here $suite.Src) ($suite.Name + '.o') $suite.Defines
     $exe = Join-Path $bin ($suite.Name + '.exe')

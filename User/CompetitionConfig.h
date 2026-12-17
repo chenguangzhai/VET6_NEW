@@ -28,11 +28,12 @@
 #endif
 
 /* ==================== 上云链路 / 调试模式开关（编译期固定） ==================== */
-/* CLOUD_VIA_WIFI：网关上云走哪条链路。两条链路共用同一份 payload（格式见
-   CLOUD_PAYLOAD_MODE）、同一 broker/topic。
+/* CLOUD_VIA_WIFI：网关的云出口选择（三选一，优先级 WiFi > NB > 4G）。
+   三条链路共用同一份 payload（格式见 CLOUD_PAYLOAD_MODE）、同一 broker/topic。
 
-   0 = 4G EC600M（UART4，正式比赛默认，固件里保留 Cell 路径）
-   1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）
+   1 = WiFi ESP-12F（USART2，STA 透传 + mqtt_tcp.c 精简 MQTT 客户端）——最高优先级
+   0 = 若 LINK_USE_NB=1 → NB-IoT BC260Y（UART4，备用云出口，见下面 LINK_USE_NB）
+       否则 → 4G EC600M（UART4，正式比赛默认）
 
    改完必须重新编译烧录；节点/网关的 LoRa/ZigBee 链路与此无关。 */
 #ifndef CLOUD_VIA_WIFI
@@ -101,18 +102,23 @@
 #define LINK_USE_ZIGBEE         0
 #endif
 
-/* LINK_USE_BLE：1 = USART2 给蓝牙 RC6621A（PB0=1）。
-   0 = 不用蓝牙；USART2 归谁看 CLOUD_VIA_WIFI（1→WiFi，0→空闲）。
+/* LINK_USE_BLE：1 = 蓝牙主从备用演示（RC6621A，USART2，PB0=1）；0 = 不用蓝牙（默认）。
    ⚠ 蓝牙与 WiFi 共用 USART2：LINK_USE_BLE=1 时 CLOUD_VIA_WIFI 必须为 0（否则 #error）。
-   蓝牙只有驱动+透传，没接网关自动上云；用 `link` / `link send ble` 做单模块测试。 */
+   打开后本固件不跑 LoRa/ZigBee/云平台等正式业务，只跑官方实验 8-2 等价的蓝牙主从演示：
+     GATEWAY 角色 = 主机（扫描/按 MAC 连接）；NODE1/NODE2 角色 = 从机（开广播等主机连）。
+     KEY1 发 "+LED1 ON"、KEY2 发 "+LED1 OFF"，对端收到后控制自己的 LED1。
+   仅 1 主 1 从点对点（固定从机 MAC），不能同时接两个节点，也不是自动数据上报链路。 */
 #ifndef LINK_USE_BLE
 #define LINK_USE_BLE            0
 #endif
 
-/* LINK_USE_NB：1 = UART4 给 NB-IoT BC260Y（PB2=1，需先填第七节 NB_APN/NB_MQTT_*）。
+/* LINK_USE_NB：1 = UART4 给 NB-IoT BC260Y（PB2=1），网关的备用云出口。
+   在 CLOUD_VIA_WIFI=0 时，网关自动上云（gw_publish / 下行）改走 NB：
+     上行 → RadioLink_Send(RL_MOD_NB) = Nb_Publish；下行 +QMTRECV → Role_OnLinkDownlink。
    0 = UART4 给 4G EC600M（默认，正式上云）。
-   ⚠ NB 与 4G 共用 UART4，二选一；NB 目前只做单模块测试（`link` / `link send nb`），
-   网关自动上云路径只认 4G(Cell) 或 WiFi(MqttTcp)，选 NB 后自动上云会 hold（属预期）。 */
+   ⚠ NB 与 4G 共用 UART4，二选一；NB 与 WiFi 不共用串口。若 CLOUD_VIA_WIFI=1 同时开，
+     仍优先走 WiFi 上云，NB 只占槽位不参与上云（要 NB 上云请把 CLOUD_VIA_WIFI 设为 0）。
+   ⚠ 需要真实 NB SIM 卡与 NB 信号覆盖；BC260Y 驱动仍有“待实物核对”的 AT 命令，未上板验证。 */
 #ifndef LINK_USE_NB
 #define LINK_USE_NB             0
 #endif
@@ -150,15 +156,17 @@
 #define ZIGBEE_DEF_DEVTYPE      0U                   /* 0=协调器，1=路由器，2=终端，3=休眠终端 */
 #define ZIGBEE_DEF_PANID        0x1A2B               /* 默认 PANID */
 
-/* ==================== 七、NB-IoT（BC260Y，UART4） ==================== */
+/* ==================== 七、NB-IoT（BC260Y，UART4，备用云出口） ==================== */
+/* 默认值与第三节 4G 的官方平台一致（同一 broker / 同一设备身份 / 同一 Topic）；
+   现场平台换了就一起改。APN 按 NB SIM 卡运营商改（移动 CMNET / 联通 UNINET / 电信 CTNET）。 */
 #define NB_APN                  "CMNET"               /* 移动 CMNET / 联通 UNINET / 电信 CTNET */
-#define NB_MQTT_HOST            "nb.example.com"      /* TODO 现场按比赛平台填 */
-#define NB_MQTT_PORT            "1883"                /* TODO 现场按比赛平台填 */
-#define NB_MQTT_CLIENT_ID       "your-clientid"       /* TODO 现场按比赛平台填 */
-#define NB_MQTT_USER            "your-user"           /* TODO 现场按比赛平台填 */
-#define NB_MQTT_PASS            "your-pass"           /* TODO 现场按比赛平台填 */
-#define NB_MQTT_PUB_TOPIC       "your/up/topic"       /* TODO 现场按比赛平台填 */
-#define NB_MQTT_SUB_TOPIC       "your/down/topic"     /* TODO 现场按比赛平台填 */
+#define NB_MQTT_HOST            "113.249.110.7"       /* 与 CELL_MQTT_HOST 一致（官方平台） */
+#define NB_MQTT_PORT            "1883"                /* 与 CELL_MQTT_PORT 一致 */
+#define NB_MQTT_CLIENT_ID       "S&ZNWLSXYJPT01&152&12"       /* 与 CELL_MQTT_CLIENT_ID 一致 */
+#define NB_MQTT_USER            "admin"               /* 与 CELL_MQTT_USER 一致 */
+#define NB_MQTT_PASS            "admin123"            /* 与 CELL_MQTT_PASS 一致 */
+#define NB_MQTT_PUB_TOPIC       "/152/ZNWLSXYJPT01/property/post" /* 与 CELL_MQTT_PUB_TOPIC 一致 */
+#define NB_MQTT_SUB_TOPIC       "/152/ZNWLSXYJPT01/function/get"  /* 与 CELL_MQTT_SUB_TOPIC 一致 */
 
 /* ==================== 八、业务周期 / 从站地址 ==================== */
 /* 采集节点、电机节点、网关的上报周期（毫秒）。官方默认 5s。 */

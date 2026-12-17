@@ -45,13 +45,23 @@
 #include "modbus_rtu.h"
 #include "lora.h"
 #include "cell.h"
+#include "bc260y.h"                 /* NB-IoT BC260Y 上云（LINK_USE_NB=1，备用）：只要 Nb_StateStr，发送走 RadioLink */
 #include "mqtt_tcp.h"              /* WiFi 上云（CLOUD_VIA_WIFI=1）：精简 MQTT 客户端 */
 #include "radiolink.h"              /* 槽位 owner：USART3/UART4 被别的模块抢走时要停手 */
 #include "zigbee.h"                 /* 只为 ZIGBEE_USER_MAX：ZigBee 单帧 64 字节上限 */
+#include "ble.h"                     /* LINK_USE_BLE=1：蓝牙主从备用演示（官方实验 8-2） */
+#include "board_module.h"            /* Board_ModuleReset(BOARD_MODULE_BLE)：AT 配置后复位模块 */
+#include "Key.h"                     /* KEY1/KEY2 机械按键：主从演示里发 +LED1 ON/OFF */
 #include "json_util.h"
 #include "cloud_payload.h"          /* 上云 payload 适配层（官方数组/扁平网页，格式开关 CLOUD_PAYLOAD_MODE） */
 #include "pwm_light.h"              /* 网关 led 控制的是 PA0 可调灯（TIM2_CH1） */
 #include <stdlib.h>                 /* strtol：下行亮度百分比 */
+
+#if LINK_USE_BLE
+/* 蓝牙主从备用演示时 Role_Init/Role_Task 只跑 ble_ms_*，正式业务函数不再被调用，
+   ARMCC 会对这些静态函数/变量报 #177-D “declared but never referenced”；只在该模式内屏蔽。 */
+#pragma diag_suppress 177
+#endif
 
 /* ==================== 角色名 ==================== */
 
@@ -122,6 +132,328 @@ static bool role_uplink(const char *json)
     printf("[TX] %s not ready, drop %s\r\n", RadioLink_ModName(m), json);
     return false;
 }
+
+/* ==================== 蓝牙主从备用演示（LINK_USE_BLE=1） ==================== */
+/*
+ * 定位：只做蓝牙模块本身的“主从通信”备用演示/单模块验证，**不接正式业务主链路**。
+ *   - GATEWAY 角色 = 主机：按官方实验 8-2 配名称/MAC/连接间隔 → 复位生效 → 扫描 10s → 等 5s → 按从机 MAC 连接。
+ *   - NODE1 / NODE2 角色 = 从机：配名称/MAC/连接间隔 → 复位生效 → AT+ADS=1,1,200 开广播等主机连。
+ *   - 连上后：KEY1 发 "+LED1 ON"、KEY2 发 "+LED1 OFF"；对端收到就亮/灭自己的 LED1（同官方实验 8-2）。
+ *   - AT 流程用已有的 Ble_AtCmd()（非阻塞 +++ → 命令 → 等 OK → AT+EXIT）；不用官方 delay 阻塞写法。
+ *   - 打开 LINK_USE_BLE 时 Role_Init/Role_Task 只跑这套演示，LoRa/Modbus/4G/WiFi 业务都不启动。
+ * 注意：官方只演示 1 主 1 从（固定从机 MAC），本演示也只能一对一连；不能同时带两个节点。
+ */
+#if LINK_USE_BLE
+
+#define BLE_MS_TRY_MAX           3U      /* 每条 AT 最多试 3 次（每次等 OK 最多 400ms 由 ble.c 控制） */
+#define BLE_MS_AT_TIMEOUT_MS     2500U   /* 单条 AT 从发到回到 ready 的上限（+++500+回应400+退出300） */
+#define BLE_MS_REBOOT_TIMEOUT_MS 10000U  /* 复位后等驱动 boot(3s)+wake(1s) 完成的上限 */
+#define BLE_MS_SCAN_WAIT_MS      5000U   /* 官方 AT+SCAN=1,10 后等 5s 再 AT+CONNECT */
+#define BLE_MS_RX_BUF            48U
+
+typedef enum
+{
+    BLE_MS_STAGE_CONFIG = 0,      /* 逐条发配置 AT */
+    BLE_MS_STAGE_REBOOT,          /* 硬件复位，让 AT 配置生效 */
+    BLE_MS_STAGE_SCAN,            /* 主机发 AT+SCAN=1,10 */
+    BLE_MS_STAGE_SCAN_WAIT,       /* 等 5 秒 */
+    BLE_MS_STAGE_CONNECT,         /* 主机发 AT+CONNECT=,从机 MAC */
+    BLE_MS_STAGE_DONE,            /* 从机广播中 / 主机已连接：可按键发 LED 命令 */
+    BLE_MS_STAGE_FAIL
+} ble_ms_stage_t;
+
+/* 主从配置完全照官方实验 8-2（名称 / 固定 MAC / 连接间隔 / 从机广播） */
+#if APP_ROLE_GATEWAY
+static const char *const s_ble_ms_cfg_cmds[] =
+{
+    "AT+NAME=RC-MASTER",
+    "AT+MAC=A9:1B:3E:42:A0:FE",
+    "AT+CNT_INTERVAL=20,20"
+};
+#else
+static const char *const s_ble_ms_cfg_cmds[] =
+{
+    "AT+NAME=RC-SLAVE",
+    "AT+MAC=A9:1B:38:9F:49:3D",
+    "AT+CNT_INTERVAL=20,20",
+    "AT+ADS=1,1,200"
+};
+#endif
+
+#define BLE_MS_CFG_COUNT ((uint8_t)(sizeof(s_ble_ms_cfg_cmds) / sizeof(s_ble_ms_cfg_cmds[0])))
+
+static ble_ms_stage_t s_ble_ms_stage;
+static uint8_t  s_ble_ms_idx;
+static uint8_t  s_ble_ms_try;
+static uint8_t  s_ble_ms_waiting;   /* 1 = 一条 Ble_AtCmd 已开始，等回到 Ble_Ready */
+static uint32_t s_ble_ms_t;
+static char     s_ble_ms_rx[BLE_MS_RX_BUF];
+static uint8_t  s_ble_ms_rxlen;
+
+/**
+  * 函    数：打印蓝牙主从演示的失败点并停在 FAIL（按复位键重来）
+  */
+static void ble_ms_fail(const char *where)
+{
+    s_ble_ms_stage = BLE_MS_STAGE_FAIL;
+    s_ble_ms_waiting = 0U;
+    printf("[BLE-MS] FAIL at %s (idx=%u/%u), reply=%s\r\n",
+           where, (unsigned)s_ble_ms_idx, (unsigned)BLE_MS_CFG_COUNT, Ble_LastReply());
+    printf("[BLE-MS] 按复位键重来；先查 PB0=1 选蓝牙 / PE8 复位 / USART2 接线 / 模块是否为 RC6621A\r\n");
+}
+
+/**
+  * 函    数：从透传收到的字节里识别 "+LED1 ON" / "+LED1 OFF" 并控制本板 LED1
+  * 参    数：data / len 是 Ble_Task 一次读到的原始字节（可能分片、粘包）
+  * 返 回 值：无
+  */
+static void ble_ms_rx(const uint8_t *data, uint16_t len)
+{
+    uint16_t i;
+
+    for (i = 0U; i < len; i++)
+    {
+        if (s_ble_ms_rxlen < (uint8_t)(BLE_MS_RX_BUF - 1U))
+        {
+            s_ble_ms_rx[s_ble_ms_rxlen++] = (char)data[i];
+        }
+        else
+        {
+            /* 缓冲满还没匹配到：丢掉最老字节，继续滑窗找 */
+            memmove(s_ble_ms_rx, s_ble_ms_rx + 1, BLE_MS_RX_BUF - 2U);
+            s_ble_ms_rxlen = (uint8_t)(BLE_MS_RX_BUF - 1U);
+            s_ble_ms_rx[s_ble_ms_rxlen - 1U] = (char)data[i];
+        }
+        s_ble_ms_rx[s_ble_ms_rxlen] = '\0';
+
+        if (strstr(s_ble_ms_rx, "+LED1 ON") != NULL)
+        {
+            Board_GPIO_WritePin(LED1, true);
+            printf("[BLE-MS] rx +LED1 ON -> LED1 ON\r\n");
+            s_ble_ms_rxlen = 0U;
+            s_ble_ms_rx[0] = '\0';
+        }
+        else if (strstr(s_ble_ms_rx, "+LED1 OFF") != NULL)
+        {
+            Board_GPIO_WritePin(LED1, false);
+            printf("[BLE-MS] rx +LED1 OFF -> LED1 OFF\r\n");
+            s_ble_ms_rxlen = 0U;
+            s_ble_ms_rx[0] = '\0';
+        }
+    }
+}
+
+/**
+  * 函    数：推进蓝牙主从备用演示状态机（Role_Task 每圈调用，不阻塞）
+  */
+static void ble_ms_task(void)
+{
+    switch (s_ble_ms_stage)
+    {
+    case BLE_MS_STAGE_CONFIG:
+        if (s_ble_ms_waiting != 0U)
+        {
+            if (Ble_Ready())
+            {
+                s_ble_ms_waiting = 0U;
+                if ((Ble_LastReply() != NULL) && (strstr(Ble_LastReply(), "OK") != NULL))
+                {
+                    s_ble_ms_try = 0U;
+                    s_ble_ms_idx++;
+                    if (s_ble_ms_idx >= BLE_MS_CFG_COUNT)
+                    {
+                        /* 配置发完：像官方 BLE_Restart() 那样复位模块，让名称/MAC/广告参数生效 */
+                        printf("[BLE-MS] config OK -> reset module\r\n");
+                        Board_ModuleReset(BOARD_MODULE_BLE);   /* 高 500ms 脉冲；阻塞 0.5s < 1s 狗 */
+                        Board_Watchdog_Feed();
+                        Ble_Init();                          /* 驱动重新 boot(3s) -> wake -> ready */
+                        s_ble_ms_stage = BLE_MS_STAGE_REBOOT;
+                        Timer_Reset(&s_ble_ms_t);
+                    }
+                }
+                else
+                {
+                    s_ble_ms_try++;
+                    if (s_ble_ms_try >= BLE_MS_TRY_MAX)
+                    {
+                        ble_ms_fail("config");
+                    }
+                }
+            }
+            else if (Timer_Timeout(&s_ble_ms_t, BLE_MS_AT_TIMEOUT_MS))
+            {
+                ble_ms_fail("config-timeout");
+            }
+        }
+        else if (Ble_Ready())
+        {
+            if (Ble_AtCmd(s_ble_ms_cfg_cmds[s_ble_ms_idx]) == 0)
+            {
+                s_ble_ms_waiting = 1U;
+                Timer_Reset(&s_ble_ms_t);
+            }
+        }
+        break;
+
+    case BLE_MS_STAGE_REBOOT:
+        if (Ble_Ready())
+        {
+#if APP_ROLE_GATEWAY
+            s_ble_ms_stage = BLE_MS_STAGE_SCAN;   /* 主机：接下来扫描 + 连接 */
+#else
+            s_ble_ms_stage = BLE_MS_STAGE_DONE;   /* 从机：广播已开，等主机来连 */
+            printf("[BLE-MS] slave ready (advertising), waiting for master...\r\n");
+#endif
+            s_ble_ms_try = 0U;
+            s_ble_ms_waiting = 0U;
+        }
+        else if (Timer_Timeout(&s_ble_ms_t, BLE_MS_REBOOT_TIMEOUT_MS))
+        {
+            ble_ms_fail("reboot");
+        }
+        break;
+
+    case BLE_MS_STAGE_SCAN:
+        if (s_ble_ms_waiting != 0U)
+        {
+            if (Ble_Ready())
+            {
+                s_ble_ms_waiting = 0U;
+                if ((Ble_LastReply() != NULL) && (strstr(Ble_LastReply(), "OK") != NULL))
+                {
+                    s_ble_ms_try = 0U;
+                    s_ble_ms_stage = BLE_MS_STAGE_SCAN_WAIT;
+                    Timer_Reset(&s_ble_ms_t);
+                }
+                else
+                {
+                    s_ble_ms_try++;
+                    if (s_ble_ms_try >= BLE_MS_TRY_MAX)
+                    {
+                        ble_ms_fail("scan");
+                    }
+                }
+            }
+            else if (Timer_Timeout(&s_ble_ms_t, BLE_MS_AT_TIMEOUT_MS))
+            {
+                ble_ms_fail("scan-timeout");
+            }
+        }
+        else if (Ble_Ready())
+        {
+            if (Ble_AtCmd("AT+SCAN=1,10") == 0)
+            {
+                s_ble_ms_waiting = 1U;
+                Timer_Reset(&s_ble_ms_t);
+            }
+        }
+        break;
+
+    case BLE_MS_STAGE_SCAN_WAIT:
+        if (Timer_Timeout(&s_ble_ms_t, BLE_MS_SCAN_WAIT_MS))
+        {
+            s_ble_ms_stage = BLE_MS_STAGE_CONNECT;
+            s_ble_ms_try = 0U;
+            s_ble_ms_waiting = 0U;
+        }
+        break;
+
+    case BLE_MS_STAGE_CONNECT:
+        if (s_ble_ms_waiting != 0U)
+        {
+            if (Ble_Ready())
+            {
+                s_ble_ms_waiting = 0U;
+                if ((Ble_LastReply() != NULL) && (strstr(Ble_LastReply(), "OK") != NULL))
+                {
+                    s_ble_ms_stage = BLE_MS_STAGE_DONE;
+                    printf("[BLE-MS] master connected (AT+CONNECT OK), ready\r\n");
+                }
+                else
+                {
+                    s_ble_ms_try++;
+                    if (s_ble_ms_try >= BLE_MS_TRY_MAX)
+                    {
+                        ble_ms_fail("connect");
+                    }
+                }
+            }
+            else if (Timer_Timeout(&s_ble_ms_t, BLE_MS_AT_TIMEOUT_MS))
+            {
+                ble_ms_fail("connect-timeout");
+            }
+        }
+        else if (Ble_Ready())
+        {
+            if (Ble_AtCmd("AT+CONNECT=,A9:1B:38:9F:49:3D") == 0)
+            {
+                s_ble_ms_waiting = 1U;
+                Timer_Reset(&s_ble_ms_t);
+            }
+        }
+        break;
+
+    case BLE_MS_STAGE_DONE:
+        if (Ble_Ready())
+        {
+            if (Key_Check(KEY_1, KEY_DOWN) != 0U)
+            {
+                if (Ble_Send((const uint8_t *)"+LED1 ON", 8U))
+                {
+                    printf("[BLE-MS] tx +LED1 ON\r\n");
+                }
+                else
+                {
+                    printf("[BLE-MS] tx +LED1 ON failed\r\n");
+                }
+            }
+            if (Key_Check(KEY_2, KEY_DOWN) != 0U)
+            {
+                if (Ble_Send((const uint8_t *)"+LED1 OFF", 9U))
+                {
+                    printf("[BLE-MS] tx +LED1 OFF\r\n");
+                }
+                else
+                {
+                    printf("[BLE-MS] tx +LED1 OFF failed\r\n");
+                }
+            }
+        }
+        break;
+
+    case BLE_MS_STAGE_FAIL:
+    default:
+        break;
+    }
+}
+
+/**
+  * 函    数：进入蓝牙主从备用演示（Role_Init 里的唯一动作）
+  * 说    明：GATEWAY=主机（扫描并连接）；NODE1/NODE2=从机（开广播等主机）。
+  *           不初始化 LoRa/Modbus/4G/WiFi 等业务，只等 RadioLink 把 BLE 驱动带到 ready。
+  */
+static void ble_ms_init(void)
+{
+    s_ble_ms_stage = BLE_MS_STAGE_CONFIG;
+    s_ble_ms_idx = 0U;
+    s_ble_ms_try = 0U;
+    s_ble_ms_waiting = 0U;
+    s_ble_ms_rxlen = 0U;
+    s_ble_ms_rx[0] = '\0';
+    Timer_Reset(&s_ble_ms_t);
+
+    Board_GPIO_WritePin(LED1, false);    /* LED1 交给对端命令控制，不做心跳 */
+    Ble_SetRxHandler(ble_ms_rx);
+
+#if APP_ROLE_GATEWAY
+    printf("[BLE-MS] mode=MASTER (GATEWAY role); peer MAC A9:1B:38:9F:49:3D\r\n");
+#else
+    printf("[BLE-MS] mode=SLAVE (node role); MAC A9:1B:38:9F:49:3D\r\n");
+#endif
+    printf("[BLE-MS] linked 后：KEY1 -> +LED1 ON, KEY2 -> +LED1 OFF\r\n");
+}
+
+#endif /* LINK_USE_BLE */
 
 /* ==================== 采集节点 NODE1 ==================== */
 
@@ -214,8 +546,10 @@ void Role_OnAdcKey(uint8_t key_code)
   */
 void Role_Init(void)
 {
+#if LINK_USE_BLE
+    ble_ms_init();              /* 蓝牙主从备用演示：不启动 LoRa/Modbus 等正式业务 */
+#else
     printf("[ROLE] init NODE1 (采集节点)\r\n");
-
     Adc_Sensor_Init();          /* ADC1 三通道 DMA 连续扫描 + 校准 */
     Rs485Bus_Init();            /* UART5 总线仲裁：必须先于任何 RS485 使用者 */
     (void)Modbus_Init();        /* RS485 主站（内部经 rs485_bus 仲裁） */
@@ -225,6 +559,7 @@ void Role_Init(void)
     LoRa_SetRxHandler(Role_OnLoRaRx);
 
     printf("[ROLE] NODE1 report=%ums\r\n", (unsigned)ROLE_NODE_REPORT_MS);
+#endif
 }
 
 /**
@@ -236,6 +571,9 @@ void Role_Init(void)
   */
 void Role_Task(void)
 {
+#if LINK_USE_BLE
+    ble_ms_task();
+#else
     Adc_Sensor_Task();          /* 20ms 采样 → lux / ppm */
     Modbus_Poll();              /* RS485 主站状态机（非阻塞） */
     Sensor_Task();              /* 从站周期轮询 + 继电器 DI/DO 缓存 */
@@ -250,6 +588,7 @@ void Role_Task(void)
     {
         node1_report();
     }
+#endif
 }
 
 /**
@@ -451,8 +790,10 @@ void Role_OnMqttDownlink(const char *json)
   */
 void Role_Init(void)
 {
+#if LINK_USE_BLE
+    ble_ms_init();              /* 蓝牙主从备用演示：不启动电机/Modbus 等正式业务 */
+#else
     printf("[ROLE] init NODE2 (电机节点)\r\n");
-
     AdcKey_Init();              /* PC2 ADC 矩阵按键，50ms 复采 */
     Rs485Bus_Init();            /* UART5 总线仲裁：电机独占前必须先初始化 */
     ServoMotor_Init();          /* 0xFA 私有协议，经 rs485_bus 仲裁 */
@@ -486,6 +827,7 @@ void Role_Init(void)
     RadioLink_SetRxHandler(RL_MOD_ZIGBEE, node2_zigbee_rx);
 
     printf("[ROLE] NODE2 report=%ums\r\n", (unsigned)ROLE_MOTOR_REPORT_MS);
+#endif
 }
 
 /**
@@ -500,6 +842,9 @@ void Role_Task(void)
     uint8_t key;
     motor_stat_t stat;
 
+#if LINK_USE_BLE
+    ble_ms_task();
+#else
     AdcKey_Task();
     key = (uint8_t)AdcKey_Get();      /* Get 会把事件取走，按住只报一次 */
     if (key != (uint8_t)ADC_KEY_NONE)
@@ -528,6 +873,7 @@ void Role_Task(void)
         }
         node2_report(stat);
     }
+#endif
 }
 
 /**
@@ -623,29 +969,35 @@ static void gw_store(const char *json)
 }
 
 /**
-  * 函    数：网关当前是否有可用的上云出口（4G 或 WiFi，编译期选）
+  * 函    数：网关当前是否有可用的上云出口（4G / WiFi / NB，编译期选）
   * 参    数：无
   * 返 回 值：true = 可以发布
-  * 注    意：CLOUD_VIA_WIFI=0 → 4G EC600M 就绪；=1 → ESP-12F 链路 + MQTT CONNACK/SUBACK。
+  * 注    意：优先级 CLOUD_VIA_WIFI=1 → WiFi；否则 LINK_USE_NB=1 → NB-IoT；否则 → 4G EC600M。
+  *           NB 是备用云出口：驱动状态机仍由 RadioLink_Task 推进，这里只查它是否 ready。
   */
 static bool role_cloud_ready(void)
 {
 #if CLOUD_VIA_WIFI
     return RadioLink_Ready(RL_MOD_WIFI) && MqttTcp_Ready();
+#elif LINK_USE_NB
+    return RadioLink_Ready(RL_MOD_NB);
 #else
     return RadioLink_Active(RL_MOD_4G) && Cell_Ready();
 #endif
 }
 
 /**
-  * 函    数：网关“上云”发送出口（4G/WiFi 共用同一份 payload，格式由上层统一为官方数组）
+  * 函    数：网关“上云”发送出口（4G/WiFi/NB 共用同一份 payload，格式由上层统一为官方数组）
   * 参    数：payload 要发送的 JSON 字符串（NUL 结尾）
   * 返 回 值：true = 已交给驱动/入队；false = 失败或队列满
+  * 注    意：NB 走 RadioLink 的统一发送口（内部就是 Nb_Send，要求当前 owner 是 NB 且 ready）。
   */
 static bool role_cloud_send(const char *payload)
 {
 #if CLOUD_VIA_WIFI
     return MqttTcp_Publish(payload);
+#elif LINK_USE_NB
+    return RadioLink_Send(RL_MOD_NB, (const uint8_t *)payload, (uint16_t)strlen(payload));
 #else
     return Cell_Publish(payload);
 #endif
@@ -691,6 +1043,9 @@ static void gw_publish(void)
 #if CLOUD_VIA_WIFI
         printf("[ROLE] GATEWAY wifi %s, hold %u item(s)\r\n",
                MqttTcp_StateStr(), (unsigned)n);
+#elif LINK_USE_NB
+        printf("[ROLE] GATEWAY nb %s, hold %u item(s)\r\n",
+               Nb_StateStr(), (unsigned)n);
 #else
         printf("[ROLE] GATEWAY cell %s, hold %u item(s)\r\n",
                Cell_StateStr(), (unsigned)n);
@@ -963,12 +1318,14 @@ void Role_OnAdcKey(uint8_t key_code)
   * 函    数：初始化 GATEWAY 网关业务
   * 参    数：无
   * 返 回 值：无
-  * 注    意：启动 LoRa、RS485 继电器、EC600M 4G/MQTT，并给 WiFi/BLE/NB/ZigBee 挂下行回调。
+  * 注    意：启动 LoRa、RS485 继电器、4G/MQTT（或 WiFi / NB 备用云出口），并给 WiFi/BLE/NB/ZigBee 挂下行回调。
   */
 void Role_Init(void)
 {
+#if LINK_USE_BLE
+    ble_ms_init();              /* 蓝牙主从备用演示（GATEWAY=主机）：不启动正式网关业务 */
+#else
     printf("[ROLE] init GATEWAY (网关)\r\n");
-
     LoRa_Init();                    /* 收节点数据 */
     LoRa_SetRxHandler(Role_OnLoRaRx);
 
@@ -983,6 +1340,10 @@ void Role_Init(void)
     /* WiFi 上云：ESP-12F 透传承载 MQTT（mqtt_tcp.c），与 4G 同一份官方数组格式/主题 */
     MqttTcp_Init();
     MqttTcp_SetRxHandler(role_wifi_downlink);
+#elif LINK_USE_NB
+    /* NB-IoT 上云（备用）：LINK_USE_NB=1 时 UART4 的 owner=NB，Nb_Init/Nb_Task 由 RadioLink 负责；
+       这里不能调 Cell_Init，否则 4G 状态机会和 NB 抢同一个 UART4。
+       下行回调见下面统一的 RadioLink_SetRxHandler(RL_MOD_NB, Role_OnLinkDownlink)。 */
 #else
     Cell_Init();                    /* 4G/MQTT（EC600M） */
     Cell_SetDownlink(Role_OnMqttDownlink);
@@ -1000,6 +1361,7 @@ void Role_Init(void)
     RadioLink_SetRxHandler(RL_MOD_ZIGBEE, Role_OnZigbeeRx);
 
     printf("[ROLE] GATEWAY pub=%ums\r\n", (unsigned)ROLE_GATEWAY_PUB_MS);
+#endif
 }
 
 /**
@@ -1011,6 +1373,9 @@ void Role_Init(void)
   */
 void Role_Task(void)
 {
+#if LINK_USE_BLE
+    ble_ms_task();
+#else
     Rs485Bus_Poll();                /* 逐字节搬 UART5 → 判帧 */
     Modbus_Poll();                  /* 继电器 DI/DO 轮询 + 平台写命令 */
     Sensor_Task();                  /* 解析继电器状态、写队列推进 */
@@ -1022,17 +1387,21 @@ void Role_Task(void)
     }
 #if CLOUD_VIA_WIFI
     MqttTcp_Task();                 /* MQTT 握手/保活/重连（底层 WiFi 状态机由 RadioLink_Task 推） */
-#else
+#elif !LINK_USE_NB
     if (RadioLink_Active(RL_MOD_4G))
     {
         Cell_Task();
     }
+#else
+    /* NB 上云（备用）：Nb_Init/Nb_Task 由 RadioLink_Task 推进（main 主循环里紧跟 Role_Task 调用）；
+       这里不调 Cell_Task，避免 4G 状态机去碰被 NB 占用的 UART4。 */
 #endif
 
     if (Timer_Expired(&s_gw_pub_ms, ROLE_GATEWAY_PUB_MS))
     {
         gw_publish();
     }
+#endif
 }
 
 /**
@@ -1045,6 +1414,9 @@ void Role_Print(void)
            (unsigned long)s_gw_pub_ok, (unsigned long)s_gw_pub_err);
     printf("[ROLE] gw slot0=%s\r\n", s_gw_node_used[0] ? s_gw_node[0] : "(empty)");
     printf("[ROLE] gw slot1=%s\r\n", s_gw_node_used[1] ? s_gw_node[1] : "(empty)");
+#if LINK_USE_NB
+    printf("[ROLE] nb=%s\r\n", Nb_StateStr());
+#endif
     printf("[ROLE] lora info=%s\r\n", LoRa_Info());
 }
 
