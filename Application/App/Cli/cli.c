@@ -1088,14 +1088,15 @@ static void Cmd_Lcd(int argc, char **argv)
 
   if ((argc >= 6) && (cli_ieq(argv[1], "rect") == 1U))
   {
-    x = cli_to_int(argv[2], 239);
-    y = cli_to_int(argv[3], 319);
+    x = cli_to_int(argv[2], (int32_t)(LCD_W - 1U));
+    y = cli_to_int(argv[3], (int32_t)(LCD_H - 1U));
     w = cli_to_int(argv[4], 64);
     h = cli_to_int(argv[5], 64);
     if ((x < 0) || (y < 0) || (w < 1) || (h < 1) ||
-        ((x + w) > 240) || ((y + h) > 320))
+        ((x + w) > (int32_t)LCD_W) || ((y + h) > (int32_t)LCD_H))
     {
-      printf("[CLI] usage: lcd rect <x 0-239> <y 0-319> <w 1-64> <h 1-64>\r\n");
+      printf("[CLI] usage: lcd rect <x 0-%u> <y 0-%u> <w 1-64> <h 1-64>\r\n",
+             (unsigned)(LCD_W - 1U), (unsigned)(LCD_H - 1U));
       return;
     }
     if (argc >= 7)

@@ -343,15 +343,15 @@ server.ps1 在临时副本上实测 GET/POST、写入备份、跳过 `dl_actions
 不想手改头文件时：双击 `tools/config_editor/打开配置网页.bat` → 弹出一个黑窗口（本地小服务，**别关**）+ 浏览器自动打开
 `http://127.0.0.1:端口/` → 页面**自动读入** `../../User/CompetitionConfig.h` 与 `../../Config/board_config.h`
 （按脚本位置相对定位，**不用选文件夹、不用授权**）→ 表单里改（角色三选一、开关/枚举/数字/字符串/十六进制；
-**十一节 = 5 个串口波特率**；实时校验 + 新旧值 diff）→ **「💾 保存到 CompetitionConfig.h」**（顶部工具条）→
-服务按文件各自备份 `*.bak-时间戳`、只替换 `#define` 的值（其它字节/注释/换行原样保留）、回读 52 项校验（失败还原）→ 回 Keil Rebuild。
+**十一节 = 5 个串口波特率，十二节 = LCD 方向（USE_HORIZONTAL）**；实时校验 + 新旧值 diff）→ **「💾 保存到 CompetitionConfig.h」**（顶部工具条）→
+服务按文件各自备份 `*.bak-时间戳`、只替换 `#define` 的值（其它字节/注释/换行原样保留）、回读 53 项校验（失败还原）→ 回 Keil Rebuild。
 用完关掉黑窗口即停。
-- 覆盖 **52 个宏** = `CompetitionConfig.h` 47 个 + `board_config.h` 的 5 个波特率（`BOARD_UART_DEBUG_BAUD` / `4G` / `RS485` /
+- 覆盖 **53 个宏** = `CompetitionConfig.h` 47 个 + `board_config.h` 的 5 个波特率 + `USE_HORIZONTAL` LCD 方向（`BOARD_UART_DEBUG_BAUD` / `4G` / `RS485` /
   `LORA` / `WIFI`，范围 1200~4608000）。`board_config.h` 其余 100 个引脚宏不纳入页面、原样保留。
 - 本地小服务 `server.ps1`（PowerShell 5.1，UTF-8 带 BOM）：`TcpListener(127.0.0.1, 随机空闲端口)`；`GET /`、
   `GET /api/read[?f=board]`、`POST /api/write[?f=board]`；相对路径 `$PSScriptRoot\..\..\{User,Config}`——**整个比赛工程换位置都照用**。
 - 备用 1：直接浏览器打开 `index.html`（`file://`）→ File System Access API：点「📂 打开 比赛工程 文件夹（读 + 写）」选
-  `比赛工程` 根文件夹（含 `User`、`Config`）→ 52 个宏；选一次记住；过期点一次允许 → 保存同样直写（各自备份 + 回读）。
+  `比赛工程` 根文件夹（含 `User`、`Config`）→ 53 个宏；选一次记住；过期点一次允许 → 保存同样直写（各自备份 + 回读）。
 - 备用 2：`读取头文件（只读，可多选 2 个文件）` + 底部「生成 apply_config.bat（备用下载）」→ 双击 bat（下载的 bat 会被 Edge 打
   `ZoneId=4` 受限站点 → Windows 拦；右键属性→解除锁定 或 `Unblock-File` 才可运行）。
 - 密码字段（`CELL_MQTT_PASS` / `ESP12_STA_PWD` / `NB_MQTT_PASS`）默认明文显示（右上角「显示口令/密码」默认勾选，取消勾选可遮挡）；
@@ -578,13 +578,13 @@ pwsh -File tools\host_test\build_and_run.ps1
     实际云出口自动回落：`LINK_USE_NB=1`→NB，否则 `BOARD_HAS_4G=1`→4G，都没有→无云出口（`role_cloud_ready()` 返 false）。
     只有 `LINK_USE_BLE=1 && CLOUD_VIA_WIFI=1 && BOARD_HAS_WIFI=1` 才编译 `#error`。
   - `BOARD_HAS_4G=0`：不调 `Cell_Init` / 不跑 `Cell_Task`，`RL_CFG_4G_NB_SLOT` 变 NONE；`role_cloud_ready()` 在无 WiFi/NB 时返 false。
-  - `RadioLink` 槽位规则、`role.c` 的云出口判断/初始化/日志同步；配置网页加两个字段并校验（现在是 52 宏：47 user + 5 board）。
+  - `RadioLink` 槽位规则、`role.c` 的云出口判断/初始化/日志同步；配置网页加两个字段并校验（现在是 53 宏：47 user + 6 board）。
   - Keil 5.24 变体全部 0 Error/0 Warning：`GATEWAY_4G_MASKWIFI` 91364/6780/476/29940（与 4G 同尺寸）、
     `GATEWAY_WIFI_MASK4G` 89696/6688/476/30996、`GATEWAY_NOCLOUD` 87260/6764/476/29940（新增
     `VET6_StdPeriph_GATEWAY_4G_MASKWIFI.hex` / `..._GATEWAY_WIFI_MASK4G.hex` / `..._GATEWAY_NOCLOUD.hex`）；
     回落语义验证：`CLOUD_VIA_WIFI=1 + BOARD_HAS_WIFI=0` 编出 91364（与 4G 一致）、再加 `LINK_USE_NB=1` 编出 87360（与 NB 一致）；
     回归重编 `GATEWAY_4G`、`GATEWAY_WIFI`、`GATEWAY_NB`、`GATEWAY_BLE_MASTER`、`NODE1/2_BLE_SLAVE` 尺寸/md5 与上午一致；
-    当前本地配置（NODE1+WiFi）84416/6760/464/29592 仍 0/0。宿主 5 套全过；配置网页 Node 逻辑测得 FIELDS=52、52 宏识别无 missing、
+    当前本地配置（NODE1+WiFi）84416/6760/464/29592 仍 0/0。宿主 5 套全过；配置网页 Node 逻辑测得 FIELDS=53、53 宏识别无 missing、
     新校验/回落符合预期（E2E 未重跑）。
 
 没有比赛板实物，因此本阶段不等同于上板验收；上板时要逐项确认模块供电、ESP/EC600M
