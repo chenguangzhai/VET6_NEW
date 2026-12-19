@@ -9,7 +9,7 @@
   *   LCD 与电阻触摸共用 CLK/MOSI/DC 等线，CS1=PD12 归 LCD，CS2=PD11 归触摸。
   *
  * 通信协议：仅写不进读的 SPI mode 0，每个字节 MSB 先发；SCK 上升沿 LCD 采样。
- * 初始化序列和寄存器值沿用官方实验例程（240x320，竖屏，RGB565 像素）。
+ * 初始化序列和寄存器值沿用官方实验例程（240x320 / 320x240 由 USE_HORIZONTAL 定，RGB565）。
  *
  * 文字显示：LCD_ShowChar / LCD_ShowString / LCD_ShowIntNum / LCD_ShowFloatNum /
  * LCD_Printf 从参考工程 LCD_Hardware_SPI/LCD.c 移植，字库来自参考工程的
@@ -175,7 +175,17 @@ void LCD_Init(void)
         static const uint8_t c1[]  = {0x12};
         static const uint8_t c5[]  = {0x33, 0x3F};
         static const uint8_t c7[]  = {0x92};
-        static const uint8_t mad[] = {0x08}; /* 竖屏 240x320，BGR */
+        /* 方向四档同官方 lcd_init.c：0=0x08、1=0xC8、2=0x78、3=0xA8（由 board_config.h 的
+           USE_HORIZONTAL 选，对应 240x320 或 320x240，见 lcd_ili9341.h 的 LCD_W/LCD_H）。 */
+#if (USE_HORIZONTAL == 0)
+        static const uint8_t mad[] = {0x08};
+#elif (USE_HORIZONTAL == 1)
+        static const uint8_t mad[] = {0xC8};
+#elif (USE_HORIZONTAL == 2)
+        static const uint8_t mad[] = {0x78};
+#else
+        static const uint8_t mad[] = {0xA8};
+#endif
         static const uint8_t pix[] = {0x55};
         static const uint8_t b1[]  = {0x00, 0x12};
         static const uint8_t b6[]  = {0x0A, 0xA2};

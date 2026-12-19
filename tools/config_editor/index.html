@@ -114,9 +114,9 @@
       <summary>使用步骤 / 注意（点开）</summary>
       <ol style="margin:6px 0 0;padding-left:20px">
         <li><b>正常用法</b>：双击 <code>打开配置网页.bat</code> → 黑窗口（本地小服务）+ 浏览器自动打开 → 页面自动读入
-<code>User\CompetitionConfig.h</code> 与 <code>Config\board_config.h</code>（共 52 个宏）。不用选文件夹、不用授权。</li>
-        <li>在下面按需改（角色三选一；标了“没接”的板载外设不会初始化/不跑 Task；十一节是 5 个串口波特率）。页面实时校验 + 「将修改的宏」diff。</li>
-<li>点<b>顶部</b> <b>「💾 保存到 CompetitionConfig.h」</b> → 两个文件各自备份 <code>.bak-时间戳</code> → 只改 <code>#define</code> 的值 → 回读 52 项校验 → 失败自动还原。</li>
+<code>User\CompetitionConfig.h</code> 与 <code>Config\board_config.h</code>（共 53 个宏）。不用选文件夹、不用授权。</li>
+        <li>在下面按需改（角色三选一；标了“没接”的板载外设不会初始化/不跑 Task；十一节是 5 个串口波特率，十二节是 LCD 方向）。页面实时校验 + 「将修改的宏」diff。</li>
+<li>点<b>顶部</b> <b>「💾 保存到 CompetitionConfig.h」</b> → 两个文件各自备份 <code>.bak-时间戳</code> → 只改 <code>#define</code> 的值 → 回读 53 项校验 → 失败自动还原。</li>
         <li>回 Keil <b>Rebuild</b>（改过角色/链路/板载外设/波特率宏的要重新烧录）。Keil 里开着这些文件的话请让它<b>重新载入</b>。</li>
       </ol>
       <p><b>备用 1（file:// 直接开 index.html）</b>：点「📂 打开 比赛工程 文件夹（读 + 写）」→ 选 <code>比赛工程</code> 根文件夹 → 允许。
@@ -280,7 +280,7 @@
 'use strict';
 
 /* =====================================================================
- * 1. 配置 schema —— 与 User/CompetitionConfig.h 一一对应（共 47 个宏）
+ * 1. 配置 schema —— User/CompetitionConfig.h 47 个宏 + Config/board_config.h 6 个宏（5 波特率 + USE_HORIZONTAL）
  *    kind: role | bool | enum | int | hex | str
  * ===================================================================== */
 const DEFAULT_PROJ = 'D:\\All_projects\\Get_ready\\比赛工程';
@@ -407,6 +407,19 @@ const SCHEMA = [
       { key: 'BOARD_UART_RS485_BAUD', kind: 'int', label: 'RS485（UART5）', default: 9600, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'UART5 PC12/PD2：温湿度 / 继电器 / 步进电机 / Modbus，默认 9600。' },
       { key: 'BOARD_UART_LORA_BAUD', kind: 'int', label: 'LoRa / ZigBee（USART3）', default: 9600, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'USART3 PD8/PD9：LoRa（现用 E22-400T22D，默认 9600）/ ZigBee E18。' },
       { key: 'BOARD_UART_WIFI_BAUD', kind: 'int', label: 'WiFi / BLE（USART2）', default: 115200, min: 1200, max: 4608000, suffix: 'U', file: 'board', help: 'USART2 PA2/PA3：ESP-12F WiFi / RC6621A 蓝牙，默认 115200。' },
+    ],
+  },
+  {
+    id: 'lcd', title: '十二、LCD 显示方向（Config/board_config.h）', desc: '2.4 寸 ILI9341 屏的方向。照 2024 官方固件 lcd_init.h 的 USE_HORIZONTAL 四档：0/1 = 竖屏 240x320，2/3 = 横屏 320x240。改完重新编译烧录；LCD_W/LCD_H 和 LCD 初始化里的 0x36（MADCTL）会自动跟着变。注意：触摸坐标校准仍是竖屏口径，转横屏后触摸坐标需另行调整。',
+    fields: [
+      { key: 'USE_HORIZONTAL', kind: 'enum', label: 'LCD 屏幕方向（USE_HORIZONTAL）', default: 3, file: 'board', min: 0, max: 3,
+        options: [
+          { v: 0, label: '0 = 竖屏 240x320（MADCTL 0x08，原先默认）' },
+          { v: 1, label: '1 = 竖屏倒置 240x320（MADCTL 0xC8）' },
+          { v: 2, label: '2 = 横屏 320x240（MADCTL 0x78）' },
+          { v: 3, label: '3 = 横屏倒置 320x240（MADCTL 0xA8，官方例程默认）' },
+        ],
+        help: '一个宏同时决定 LCD_W/LCD_H 与 0x36 方向值；0/1 竖屏，2/3 横屏（官方默认 3）。' },
     ],
   },
 ];
@@ -2320,7 +2333,7 @@ if (typeof document !== 'undefined') {
           saveResult.innerHTML = '<div class="msg ok">没有需要修改的项（文件已经是这些值）。</div>';
           return;
         }
-/* 3) 页面再回读校验两个文件共 52 项 */
+/* 3) 页面再回读校验两个文件共 53 项 */
         for (const fd of FILE_DESC) {
           const vr = await fetch('/api/read' + fd.q, { cache: 'no-store' });
           const vtext = await vr.text();

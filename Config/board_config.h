@@ -64,15 +64,17 @@
 #define PWM_LIGHT_PORT       GPIOA
 #define PWM_LIGHT_Pin        GPIO_Pin_0
 
-/* ==================== 板载 W25Q16（PB12~PB15） ==================== */
+/* ==================== 板载 W25Q16（PB12~PB15） ====================
+   按原理图 p8：PB14=Flash DO（MISO），PB15=Flash DI（MOSI）；
+   原理图网络名 FLASH_MOSI/FLASH_MISO 与 MCU 方向相反，这里按 MCU 角色写。 */
 #define FLASH_CS_GPIO_Port   GPIOB
 #define FLASH_CS_Pin         GPIO_Pin_12
 #define FLASH_CLK_GPIO_Port  GPIOB
 #define FLASH_CLK_Pin        GPIO_Pin_13
 #define FLASH_MOSI_GPIO_Port GPIOB
-#define FLASH_MOSI_Pin       GPIO_Pin_14
+#define FLASH_MOSI_Pin       GPIO_Pin_15
 #define FLASH_MISO_GPIO_Port GPIOB
-#define FLASH_MISO_Pin       GPIO_Pin_15
+#define FLASH_MISO_Pin       GPIO_Pin_14
 
 /* ==================== 软件 I2C2（PB10/PB11） ==================== */
 #define I2C2_SCL_GPIO_Port   GPIOB
@@ -136,8 +138,14 @@
 #define BOARD_UART_DEBUG_BAUD    115200U
 #define BOARD_UART_4G_BAUD       115200U
 #define BOARD_UART_RS485_BAUD    9600U
-#define BOARD_UART_LORA_BAUD     9600U
+#define BOARD_UART_LORA_BAUD     115200U
 #define BOARD_UART_WIFI_BAUD     115200U
+
+/* ==================== LCD 显示方向（ILI9341，同官方 lcd_init.h 的 USE_HORIZONTAL） ==================== */
+/* 0/1 = 竖屏 240x320；2/3 = 横屏 320x240。
+   与 2024 官方固件 lcd_init.h 的 USE_HORIZONTAL 四档一一对应：0=0x08、1=0xC8、2=0x78、3=0xA8（0x36 MADCTL）。
+   改这个宏后 LCD_W/LCD_H 与初始化里的 0x36 值会自动跟着变，改完重新编译烧录。 */
+#define USE_HORIZONTAL           3
 
 /**
   * 函    数：标准库 GPIO 写电平小工具（仅给驱动内部复用）

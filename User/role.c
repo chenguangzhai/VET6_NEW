@@ -1738,6 +1738,15 @@ void Role_Task(void)
         gw_publish();
     }
 #endif
+    /* 网关板载按键：KEY1 单击 → PWM 调光 50%，KEY2 单击 → 关灯（0%） */
+    if (Key_Check(KEY_1, KEY_SINGLE) != 0U)
+    {
+        PwmLight_Set(50);
+    }
+    if (Key_Check(KEY_2, KEY_SINGLE) != 0U)
+    {
+        PwmLight_Set(0);
+    }
 }
 
 /**

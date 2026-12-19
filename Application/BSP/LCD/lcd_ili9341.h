@@ -17,13 +17,23 @@
 #define LCD_ILI9341_H
 
 #include <stdint.h>
+#include "board_config.h"   /* USE_HORIZONTAL：LCD 方向四档（0/1 竖屏，2/3 横屏） */
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+/* 屏幕方向由 Config/board_config.h 的 USE_HORIZONTAL 决定（同官方 lcd_init.h 的约定）：
+   0/1 = 竖屏 240x320；2/3 = 横屏 320x240。改那一个宏即可，LCD_W/H 与 0x36 自动跟着变。 */
+#if (USE_HORIZONTAL == 0) || (USE_HORIZONTAL == 1)
 #define LCD_W 240u
 #define LCD_H 320u
+#elif (USE_HORIZONTAL == 2) || (USE_HORIZONTAL == 3)
+#define LCD_W 320u
+#define LCD_H 240u
+#else
+#error "USE_HORIZONTAL invalid: use 0/1=portrait or 2/3=landscape (Config/board_config.h)"
+#endif
 
 /* 常用色（RGB565）。 */
 #define LCD_BLACK   0x0000u

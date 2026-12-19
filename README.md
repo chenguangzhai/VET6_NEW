@@ -372,9 +372,9 @@ server.ps1 在临时副本上实测 GET/POST、写入备份、跳过 `dl_actions
 | 模拟量 | PC0 光照、PC1 烟雾、PC2 ADC 按键（ADC1_IN10/11/12） |
 | 调光 | PA0/TIM2_CH1 |
 | LED / 蜂鸣器 | PE13/PE14/PE15 低有效；PC9 高有效 |
-| 按键 | KEY1=PC3、KEY2=PC13，下拉，按下为 1 |
+| 按键 | KEY1=PC3、KEY2=PC13，下拉，按下为 1；GATEWAY 正式业务里 KEY1 单击→PWM 50%、KEY2 单击→PWM 0% |
 | RC522 | PE2=CS、PE3=SCK、PE4=MOSI、PE5=MISO、PE6=RST |
-| W25Q16 | PB12=CS、PB13=CLK、PB14=MOSI、PB15=MISO |
+| W25Q16 | PB12=CS、PB13=CLK、PB14=Flash DO→MISO、PB15=Flash DI←MOSI（按原理图芯片端网络名对调，2026-12-19） |
 | I2C2（RX8010 等） | PB10=SCL、PB11=SDA |
 | LCD / 触摸 | PC6~PC8 + PD10~PD15 |
 | CAN1 | PD0=RX、PD1=TX，500 kbps |
@@ -383,6 +383,8 @@ server.ps1 在临时副本上实测 GET/POST、写入备份、跳过 `dl_actions
 ## 7. LCD 文字显示：LCD_Printf
 
 `Application/BSP/LCD/` 下除原 `lcd_ili9341.c/.h`（初始化、填充、画点保留不变）外，新增了：
+
+> 2026-12-19：LCD 方向由 `Config/board_config.h` 的 `USE_HORIZONTAL` 选择（0/1 竖屏 240×320，2/3 横屏 320×240；当前默认 `3` = 横屏倒置，四档 MADCTL 同官方 `lcd_init.h`）；`LCD_W`/`LCD_H` 自动跟随。注意触摸校准仍是竖屏口径，转横屏后触摸坐标需另外调。
 
 - `LCD_Data.c/.h`：ASCII 6×12 / 8×16 / 12×24 / 16×32 字模 + UTF-8 中文点阵；
   ASCII 点阵原样来自参考工程 `参考/LCD_Hardware_SPI`。参考文件的汉字部分在 ARMCC5 下
@@ -537,7 +539,7 @@ pwsh -File tools\host_test\build_and_run.ps1
   改 3 项 → 已写入 3 项/回读 45/45 → 磁盘只变 3 行 + 1 个 `.bak-*`=原文、diff 归零 — **ALL PASS**；真实 bat→cmd→powershell→server
   实测 `/api/read` 200（7022B）。踩坑：server.ps1 无 BOM 时 PS 5.1 按 ANSI 读中文 → 语法错误；加 BOM 解决。
 - **2026-12-17 上午 配置网页加波特率（board_config.h 5 个宏，共 50 个）**：`index.html` `SCHEMA` 加「十一、串口波特率」
-  （`BOARD_UART_DEBUG_BAUD` 115200 / `4G` 115200 / `RS485` 9600 / `LORA` 9600 / `WIFI` 115200；`file:'board'`，1200~4608000）；
+（`BOARD_UART_DEBUG_BAUD` 115200 / `4G` 115200 / `RS485` 9600 / `LORA` 115200 / `WIFI` 115200；`file:'board'`，1200~4608000；2026-12-19 实测 LoRa 模块用 115200 正常）；
   `applyToHeaderText(text, values, file)` 按文件过滤；`connectServer/saveViaServer` 读写 `/api/read?f=board`；
   `server.ps1` 加 `$boardPath`、`?f=board` 路由与按文件校验（`__BOARD_CONFIG_H` / #define≥50）、各自 `.bak-`；
   FSA 备用改成选 `比赛工程` 根文件夹（`User`+`Config` 两个目录句柄）；`buildPs(jobs)` / `buildBat` 一次写两份文件；

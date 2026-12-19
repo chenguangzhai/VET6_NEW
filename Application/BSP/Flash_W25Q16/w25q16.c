@@ -1,6 +1,6 @@
 /**
   * @file    w25q16.c
-  * @brief   W25Q16JV 2MB SPI Flash 驱动（软件 SPI：PB12=CS、PB13=CLK、PB14=MOSI、PB15=MISO）
+  * @brief   W25Q16JV 2MB SPI Flash 驱动（软件 SPI：PB12=CS、PB13=CLK、PB14=DO/MISO、PB15=DI/MOSI）
   *
   * 为什么用软件 SPI：这 4 根脚占用的是普通 GPIO，不和 W5500/LCD 的硬件 SPI 复用冲突，
   * 也不需要额外开 SPI 外设和 DMA。单次位翻转约 1us，实际速率约 1MHz，足够存参数。
@@ -14,15 +14,17 @@
 #include "board_config.h"
 #include "board.h"
 
-/* PB12=CS, PB13=CLK, PB14=MOSI, PB15=MISO（VET6 板载 W25Q16） */
+/* 按 2026 VET6 原理图 p8：U23 的 2 脚 DO/IO1 接 PB14、5 脚 DI/IO0 接 PB15；
+   原理图网络名 FLASH_MOSI/FLASH_MISO 是按芯片端命名的（与 MCU 方向相反）。
+   所以 MCU 端：PB15=MOSI(去 Flash DI)、PB14=MISO(从 Flash DO 读)、PB12=CS、PB13=CLK。 */
 #define W25_CS_PORT    GPIOB
 #define W25_CS_PIN     GPIO_Pin_12
 #define W25_CLK_PORT   GPIOB
 #define W25_CLK_PIN    GPIO_Pin_13
 #define W25_MOSI_PORT  GPIOB
-#define W25_MOSI_PIN   GPIO_Pin_14
+#define W25_MOSI_PIN   GPIO_Pin_15
 #define W25_MISO_PORT  GPIOB
-#define W25_MISO_PIN   GPIO_Pin_15
+#define W25_MISO_PIN   GPIO_Pin_14
 
 #define W25_CS_LOW()   GPIO_ResetBits(W25_CS_PORT,   W25_CS_PIN)
 #define W25_CS_HIGH()  GPIO_SetBits(W25_CS_PORT,     W25_CS_PIN)
